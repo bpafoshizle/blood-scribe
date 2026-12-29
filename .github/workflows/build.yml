@@ -47,6 +47,7 @@ jobs:
           BLOOD_CPU: generic
         run: |
           blood --version
+          blood pkg fetch
           blood check --all-errors
           blood lint
           blood test --show-output

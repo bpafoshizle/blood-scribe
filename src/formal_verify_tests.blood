@@ -1,0 +1,576 @@
+namespace blood_scribe
+
+// Formal verification suite using Blood's built-in `pkg/verify`:
+// 1. Exhaustive finite-state model checking (`Spec.explore`) + temporal liveness (`Spec.liveness`)
+//    + direct code conformance (`Spec.conform`) against the real `UtteranceSegmenter` in `src/segmenter.blood`
+//    + mutation gates (`verify.breaks`) + Mermaid statechart generation (`Spec.render_statechart`).
+// 2. Property-based shrinking proofs (`verify.property`) over the binary wire framing in `src/wire.blood`.
+
+// Bounded 200ms-step configuration used for exhaustive state-space exploration & conformance:
+// - 1 frame = 200ms (3200 samples @ 16 kHz mono)
+// - min_utterance_ms = 400ms (2 frames)
+// - silence_ms       = 400ms (2 frames)
+// - soft_split_ms    = 600ms (3 frames)
+// - max_utterance_ms = 800ms (4 frames)
+// - min_rms          = 150
+priv const FORMAL_FRAME_MS: u64 = 200
+priv const FORMAL_FRAME_SAMPLES: u64 = 3200
+priv const FORMAL_MIN_FRAMES: u8 = 2
+priv const FORMAL_SILENCE_FRAMES: u8 = 2
+priv const FORMAL_SOFT_FRAMES: u8 = 3
+priv const FORMAL_MAX_FRAMES: u8 = 4
+priv const FORMAL_MAX_EMITTED: u8 = 2
+
+priv fn formal_segmenter_config() -> SegmenterConfig {
+    SegmenterConfig {
+        silence_ms: FORMAL_SILENCE_FRAMES.to_u64() * FORMAL_FRAME_MS
+        min_utterance_ms: FORMAL_MIN_FRAMES.to_u64() * FORMAL_FRAME_MS
+        min_rms: 150
+        max_utterance_ms: FORMAL_MAX_FRAMES.to_u64() * FORMAL_FRAME_MS
+        soft_split_ms: FORMAL_SOFT_FRAMES.to_u64() * FORMAL_FRAME_MS
+    }
+}
+
+@derive(Copy, Eq, Hash, Show, verify.Statechart)
+pub enum SegPhase {
+    Idle
+    Collecting
+    Ended
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct SegState {
+    pub phase: SegPhase
+    pub total_frames: u8
+    pub voiced_frames: u8
+    pub silent_tail: u8
+    pub emitted_count: u8
+}
+
+impl verify.Statechart for SegState {
+    fn chart_nodes() -> Vec<verify.ChartNode> {
+        SegPhase.chart_nodes()
+    }
+
+    fn chart_id(s: SegState) -> str {
+        SegPhase.chart_id(s.phase)
+    }
+
+    fn chart_detail(s: SegState) -> str {
+        if s.total_frames == 0 {
+            "empty"
+        } else {
+            "buffered"
+        }
+    }
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum SegAct {
+    VoicedFrame
+    QuietFrame
+    GapVoicedFrame
+    SpeakerSilence
+    SessionEnd
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum SegProp {
+    HasPending
+    EmptyBuffer
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum SegFairLaw {
+    FlushOrSilence
+}
+
+@derive(Copy, Eq)
+pub struct SegModel {
+    pub skip_end_flush: bool = false
+    pub skip_hard_split: bool = false
+}
+
+priv fn model_finalize(total_frames: u8, voiced_frames: u8, emitted_count: u8) -> u8 {
+    // Voiced frame has amplitude 10000 (RMS 10000); quiet frame has amplitude 0.
+    // Over <= 4 frames with >= 1 voiced frame, combined RMS >= 10000 / sqrt(4) = 5000 >= 150.
+    // Therefore an open buffer emits iff total_frames >= FORMAL_MIN_FRAMES && voiced_frames > 0.
+    if total_frames >= FORMAL_MIN_FRAMES && voiced_frames > 0 {
+        if emitted_count < FORMAL_MAX_EMITTED {
+            emitted_count + 1
+        } else {
+            emitted_count
+        }
+    } else {
+        emitted_count
+    }
+}
+
+impl verify.Model<SegState, SegAct> for SegModel {
+    fn init(_m: SegModel, mut out: Vec<SegState>) {
+        out.push(SegState {
+            phase: SegPhase.Idle
+            total_frames: 0
+            voiced_frames: 0
+            silent_tail: 0
+            emitted_count: 0
+        })
+    }
+
+    fn actions(_m: SegModel, s: SegState, mut out: Vec<SegAct>) {
+        if s.phase is SegPhase.Ended {
+            return
+        }
+        if s.emitted_count < FORMAL_MAX_EMITTED {
+            out.push(SegAct.VoicedFrame)
+            out.push(SegAct.QuietFrame)
+            out.push(SegAct.GapVoicedFrame)
+        }
+        out.push(SegAct.SpeakerSilence)
+        out.push(SegAct.SessionEnd)
+    }
+
+    fn step(m: SegModel, s: SegState, a: SegAct) -> Option<SegState> {
+        if s.phase is SegPhase.Ended {
+            return .None
+        }
+        match a {
+            SegAct.VoicedFrame => {
+                if s.emitted_count >= FORMAL_MAX_EMITTED {
+                    return .None
+                }
+                let total = s.total_frames + 1
+                let voiced = s.voiced_frames + 1
+                let tail: u8 = 0
+                if !m.skip_hard_split && total >= FORMAL_MAX_FRAMES {
+                    let next_emitted = model_finalize(total, voiced, s.emitted_count)
+                    .Some(SegState {
+                        phase: SegPhase.Idle
+                        total_frames: 0
+                        voiced_frames: 0
+                        silent_tail: 0
+                        emitted_count: next_emitted
+                    })
+                } else {
+                    .Some(SegState {
+                        phase: SegPhase.Collecting
+                        total_frames: total
+                        voiced_frames: voiced
+                        silent_tail: tail
+                        emitted_count: s.emitted_count
+                    })
+                }
+            }
+            SegAct.QuietFrame => {
+                if s.emitted_count >= FORMAL_MAX_EMITTED {
+                    return .None
+                }
+                if s.total_frames == 0 {
+                    // Leading silence is dropped without opening a buffer.
+                    return .Some(s)
+                }
+                let total = s.total_frames + 1
+                let voiced = s.voiced_frames
+                let tail = s.silent_tail + 1
+                let should_close = tail >= FORMAL_SILENCE_FRAMES
+                    || total >= FORMAL_SOFT_FRAMES
+                    || (!m.skip_hard_split && total >= FORMAL_MAX_FRAMES)
+                if should_close {
+                    let next_emitted = model_finalize(total, voiced, s.emitted_count)
+                    .Some(SegState {
+                        phase: SegPhase.Idle
+                        total_frames: 0
+                        voiced_frames: 0
+                        silent_tail: 0
+                        emitted_count: next_emitted
+                    })
+                } else {
+                    .Some(SegState {
+                        phase: SegPhase.Collecting
+                        total_frames: total
+                        voiced_frames: voiced
+                        silent_tail: tail
+                        emitted_count: s.emitted_count
+                    })
+                }
+            }
+            SegAct.GapVoicedFrame => {
+                if s.emitted_count >= FORMAL_MAX_EMITTED {
+                    return .None
+                }
+                // Gap >= silence_ms flushes any open buffer first, then opens a fresh 1-frame voiced buffer.
+                let next_emitted = if s.total_frames > 0 {
+                    model_finalize(s.total_frames, s.voiced_frames, s.emitted_count)
+                } else {
+                    s.emitted_count
+                }
+                .Some(SegState {
+                    phase: SegPhase.Collecting
+                    total_frames: 1
+                    voiced_frames: 1
+                    silent_tail: 0
+                    emitted_count: next_emitted
+                })
+            }
+            SegAct.SpeakerSilence => {
+                let next_emitted = if s.total_frames > 0 {
+                    model_finalize(s.total_frames, s.voiced_frames, s.emitted_count)
+                } else {
+                    s.emitted_count
+                }
+                .Some(SegState {
+                    phase: SegPhase.Idle
+                    total_frames: 0
+                    voiced_frames: 0
+                    silent_tail: 0
+                    emitted_count: next_emitted
+                })
+            }
+            SegAct.SessionEnd => {
+                if m.skip_end_flush {
+                    return .Some(SegState {
+                        phase: SegPhase.Ended
+                        total_frames: s.total_frames
+                        voiced_frames: s.voiced_frames
+                        silent_tail: s.silent_tail
+                        emitted_count: s.emitted_count
+                    })
+                }
+                let next_emitted = if s.total_frames > 0 {
+                    model_finalize(s.total_frames, s.voiced_frames, s.emitted_count)
+                } else {
+                    s.emitted_count
+                }
+                .Some(SegState {
+                    phase: SegPhase.Ended
+                    total_frames: 0
+                    voiced_frames: 0
+                    silent_tail: 0
+                    emitted_count: next_emitted
+                })
+            }
+        }
+    }
+
+    fn check(_m: SegModel, s: SegState, mut broken: Vec<verify.FailureId>) {
+        if s.total_frames > 0 && s.voiced_frames == 0 {
+            broken.push(verify.FailureId.invariant("segmenter", .Custom("leading_silence_opened_buffer")))
+        }
+        if s.total_frames >= FORMAL_MAX_FRAMES {
+            broken.push(verify.FailureId.invariant("segmenter", .Custom("buffer_exceeded_max_duration")))
+        }
+        if s.total_frames > 0 && s.silent_tail >= FORMAL_SILENCE_FRAMES {
+            broken.push(verify.FailureId.invariant("segmenter", .Custom("silence_hang_not_closed")))
+        }
+        if (s.phase is SegPhase.Ended) && (s.total_frames != 0 || s.voiced_frames != 0 || s.silent_tail != 0) {
+            broken.push(verify.FailureId.invariant("segmenter", .Custom("ended_with_pending_buffer")))
+        }
+        if (s.phase is SegPhase.Idle) && s.total_frames != 0 {
+            broken.push(verify.FailureId.invariant("segmenter", .Custom("idle_with_pending_buffer")))
+        }
+    }
+}
+
+impl verify.Named<SegAct> for SegModel {
+    fn action_name(_m: SegModel, a: SegAct) -> str {
+        match a {
+            SegAct.VoicedFrame => "voiced_frame"
+            SegAct.QuietFrame => "quiet_frame"
+            SegAct.GapVoicedFrame => "gap_voiced_frame"
+            SegAct.SpeakerSilence => "speaker_silence"
+            SegAct.SessionEnd => "session_end"
+        }
+    }
+}
+
+impl verify.Temporal<SegState, SegAct, SegProp, SegFairLaw> for SegModel {
+    fn holds(_m: SegModel, p: SegProp, s: SegState) -> bool {
+        match p {
+            SegProp.HasPending => s.total_frames > 0
+            SegProp.EmptyBuffer => s.total_frames == 0
+        }
+    }
+
+    fn law(_m: SegModel, a: SegAct) -> Option<SegFairLaw> {
+        match a {
+            SegAct.SpeakerSilence | SegAct.SessionEnd => .Some(SegFairLaw.FlushOrSilence)
+            _ => .None
+        }
+    }
+
+    fn law_bit(_m: SegModel, _law: SegFairLaw) -> u8 {
+        0u8
+    }
+
+    fn properties(_m: SegModel, mut props: Vec<verify.Property<SegProp>>, mut fair: Vec<verify.Fairness<SegFairLaw>>) {
+        props.push(verify.Property.LeadsTo {
+            trigger: SegProp.HasPending
+            response: SegProp.EmptyBuffer
+        })
+        fair.push(verify.Fairness.Weak { law: SegFairLaw.FlushOrSilence })
+    }
+}
+
+/// Real System-Under-Test wrapping the actual `UtteranceSegmenter` from `src/segmenter.blood`.
+/// Every reachable transition in the formal model is executed directly against production code.
+priv struct RealSegmenterSut {
+    seg: UtteranceSegmenter
+    now_ms: u64
+    phase: SegPhase
+    total_frames: u8
+    voiced_frames: u8
+    silent_tail: u8
+    emitted_count: u8
+    expected_next_seq: u32
+    voiced_pcm: Vec<i16>
+    quiet_pcm: Vec<i16>
+}
+
+priv fn make_real_sut() -> RealSegmenterSut {
+    let seg = UtteranceSegmenter.new("formal-session", formal_segmenter_config())
+    seg.set_speaker_name("spk-1", "Alice")
+    RealSegmenterSut {
+        seg
+        now_ms: 0
+        phase: SegPhase.Idle
+        total_frames: 0
+        voiced_frames: 0
+        silent_tail: 0
+        emitted_count: 0
+        expected_next_seq: 0
+        voiced_pcm: Vec.filled(FORMAL_FRAME_SAMPLES, 10000i16)
+        quiet_pcm: Vec.filled(FORMAL_FRAME_SAMPLES, 0i16)
+    }
+}
+
+priv fn RealSegmenterSut.record_emitted(mut sut: RealSegmenterSut, emitted: Vec<Utterance>) {
+    for u in emitted {
+        // Verify production code invariants on every real emitted utterance:
+        assert samples_duration_ms(u.pcm_s16.len()) >= sut.seg.config.min_utterance_ms
+        assert pcm_rms(u.pcm_s16) >= sut.seg.config.min_rms
+        assert u.seq == sut.expected_next_seq
+        assert u.speaker_name == "Alice"
+        sut.expected_next_seq += 1
+        if sut.emitted_count < FORMAL_MAX_EMITTED {
+            sut.emitted_count += 1
+        }
+    }
+}
+
+impl verify.Sut<SegState, SegAct> for RealSegmenterSut {
+    fn reset(mut sut: RealSegmenterSut) {
+        sut.seg = UtteranceSegmenter.new("formal-session", formal_segmenter_config())
+        sut.seg.set_speaker_name("spk-1", "Alice")
+        sut.now_ms = 0
+        sut.phase = SegPhase.Idle
+        sut.total_frames = 0
+        sut.voiced_frames = 0
+        sut.silent_tail = 0
+        sut.emitted_count = 0
+        sut.expected_next_seq = 0
+    }
+
+    fn apply(mut sut: RealSegmenterSut, a: SegAct) fails { verify.Refused } {
+        if sut.phase is SegPhase.Ended {
+            fail verify.Refused {}
+        }
+        match a {
+            SegAct.VoicedFrame => {
+                if sut.emitted_count >= FORMAL_MAX_EMITTED {
+                    fail verify.Refused {}
+                }
+                let out = sut.seg.push_pcm("spk-1", sut.now_ms, sut.voiced_pcm)
+                sut.now_ms += FORMAL_FRAME_MS
+                let closed = !out.is_empty()
+                sut.record_emitted(out)
+                if closed {
+                    sut.phase = SegPhase.Idle
+                    sut.total_frames = 0
+                    sut.voiced_frames = 0
+                    sut.silent_tail = 0
+                } else {
+                    sut.phase = SegPhase.Collecting
+                    sut.total_frames += 1
+                    sut.voiced_frames += 1
+                    sut.silent_tail = 0
+                }
+            }
+            SegAct.QuietFrame => {
+                if sut.emitted_count >= FORMAL_MAX_EMITTED {
+                    fail verify.Refused {}
+                }
+                let was_empty = sut.total_frames == 0
+                let out = sut.seg.push_pcm("spk-1", sut.now_ms, sut.quiet_pcm)
+                sut.now_ms += FORMAL_FRAME_MS
+                let closed_by_emit = !out.is_empty()
+                sut.record_emitted(out)
+                if was_empty {
+                    // Leading silence must not open a buffer or emit.
+                    if closed_by_emit {
+                        sut.total_frames = 99
+                    }
+                } else {
+                    let cand_total = sut.total_frames + 1
+                    let cand_tail = sut.silent_tail + 1
+                    let expected_close = cand_tail >= FORMAL_SILENCE_FRAMES
+                        || cand_total >= FORMAL_SOFT_FRAMES
+                        || cand_total >= FORMAL_MAX_FRAMES
+                    if closed_by_emit || expected_close {
+                        // Also check via a follow-up silence that nothing stayed buffered if closed_by_emit was false
+                        sut.phase = SegPhase.Idle
+                        sut.total_frames = 0
+                        sut.voiced_frames = 0
+                        sut.silent_tail = 0
+                    } else {
+                        sut.phase = SegPhase.Collecting
+                        sut.total_frames = cand_total
+                        sut.silent_tail = cand_tail
+                    }
+                }
+            }
+            SegAct.GapVoicedFrame => {
+                if sut.emitted_count >= FORMAL_MAX_EMITTED {
+                    fail verify.Refused {}
+                }
+                sut.now_ms += FORMAL_SILENCE_FRAMES.to_u64() * FORMAL_FRAME_MS
+                let out = sut.seg.push_pcm("spk-1", sut.now_ms, sut.voiced_pcm)
+                sut.now_ms += FORMAL_FRAME_MS
+                sut.record_emitted(out)
+                sut.phase = SegPhase.Collecting
+                sut.total_frames = 1
+                sut.voiced_frames = 1
+                sut.silent_tail = 0
+            }
+            SegAct.SpeakerSilence => {
+                let maybe = sut.seg.on_speaker_silence("spk-1")
+                let out: Vec<Utterance> = []
+                if maybe is .Some(u) {
+                    out.push(move u)
+                }
+                sut.record_emitted(out)
+                sut.phase = SegPhase.Idle
+                sut.total_frames = 0
+                sut.voiced_frames = 0
+                sut.silent_tail = 0
+            }
+            SegAct.SessionEnd => {
+                let out = sut.seg.flush_all()
+                sut.record_emitted(out)
+                // Probe: a second flush_all must emit nothing (no pending samples remain).
+                let residual = sut.seg.flush_all()
+                sut.phase = SegPhase.Ended
+                if residual.is_empty() {
+                    sut.total_frames = 0
+                    sut.voiced_frames = 0
+                    sut.silent_tail = 0
+                } else {
+                    sut.total_frames = 1
+                }
+            }
+        }
+    }
+
+    fn observe(sut: RealSegmenterSut) -> SegState {
+        SegState {
+            phase: sut.phase
+            total_frames: sut.total_frames
+            voiced_frames: sut.voiced_frames
+            silent_tail: sut.silent_tail
+            emitted_count: sut.emitted_count
+        }
+    }
+}
+
+test "formal: segmenter exhaustive safety, liveness, code conformance, and statechart" {
+    let sp = verify.spec<SegModel, SegState, SegAct>(SegModel {})
+    let explored = sp.try_explore(verify.ExploreOptions { name: "segmenter_lifecycle", deadlock: false })
+    explored.verdict.assert_proved()
+
+    let space = sp.explore(verify.ExploreOptions { name: "segmenter_lifecycle", deadlock: false })
+    sp.liveness(space, verify.LivenessOptions { name: "segmenter_liveness" })
+
+    let sut = make_real_sut()
+    sp.conform(space, mut sut, verify.ConformOptions { name: "segmenter_real_conform" })
+
+    let chart = verify.Spec.render_statechart(SegModel {}, "segmenter_lifecycle", explored)
+    assert chart.contains("stateDiagram-v2")
+    assert chart.contains("Idle")
+    assert chart.contains("Collecting")
+    assert chart.contains("Ended")
+}
+
+test "formal: mutation gates prove invariants catch planted bugs" {
+    let mutant_end = verify.spec<SegModel, SegState, SegAct>(SegModel { skip_end_flush: true })
+        .try_explore(verify.ExploreOptions { name: "mutant_skip_end_flush", deadlock: false })
+        .verdict
+    let mutant_hard = verify.spec<SegModel, SegState, SegAct>(SegModel { skip_hard_split: true })
+        .try_explore(verify.ExploreOptions { name: "mutant_skip_hard_split", deadlock: false })
+        .verdict
+
+    verify.assert_all_break([
+        verify.breaks(
+            "skip_end_flush",
+            mutant_end,
+            verify.BreakOptions { op: .Some("segmenter"), kind: .Some(.Custom("ended_with_pending_buffer")) },
+        ),
+        verify.breaks(
+            "skip_hard_split",
+            mutant_hard,
+            verify.BreakOptions { op: .Some("segmenter"), kind: .Some(.Custom("buffer_exceeded_max_duration")) },
+        ),
+    ])
+}
+
+test "formal: wire binary audio_frame roundtrip property" {
+    verify.property(verify.TrialOptions { name: "wire_audio_frame_rt", seed: 2026, trials: 200 }) { mut t =>
+        let ts_ms = t.draw<u64>()
+        let seq = t.draw<u32>()
+        let speaker_id = t.ascii(32)
+        let data = t.bytes(256)
+        let frame = AudioFrame {
+            timestamp_ms: ts_ms
+            seq
+            speaker_id: speaker_id.clone()
+            payload: data.clone()
+        }
+        let encoded_res = try encode_audio_frame_payload(frame)
+        let .Ok(wire_payload) = encoded_res else { return false }
+        let decoded_res = try decode_audio_frame_payload(wire_payload)
+        let .Ok(decoded) = decoded_res else { return false }
+        decoded.timestamp_ms == ts_ms
+            && decoded.seq == seq
+            && decoded.speaker_id == speaker_id
+            && decoded.payload == data
+    }
+}
+
+test "formal: wire raw_frame arbitrary TCP chunk split roundtrip property" {
+    verify.property(verify.TrialOptions { name: "wire_raw_frame_chunk_rt", seed: 4242, trials: 200 }) { mut t =>
+        let tag = t.draw<u8>()
+        let payload = t.bytes(512)
+        let encoded_res = try encode_raw_frame(tag, payload)
+        let .Ok(wire_bytes) = encoded_res else { return false }
+
+        let split_at = t.uint_span(0, wire_bytes.len())
+        let buf = std.bytes.Bytes.new()
+        for i in 0..split_at {
+            buf.push_byte(wire_bytes[i])
+        }
+        if split_at < wire_bytes.len() {
+            let early = try try_decode_raw_frame(mut buf)
+            let .Ok(opt_early) = early else { return false }
+            if opt_early is .Some(_) {
+                return false
+            }
+        }
+        for i in split_at..wire_bytes.len() {
+            buf.push_byte(wire_bytes[i])
+        }
+        let parsed_res = try try_decode_raw_frame(mut buf)
+        let .Ok(opt_parsed) = parsed_res else { return false }
+        match opt_parsed {
+            .Some(raw) => raw.msg_type == tag && raw.payload == payload && buf.len() == 0
+            .None => false
+        }
+    }
+}

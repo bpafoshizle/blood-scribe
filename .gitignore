@@ -7,4 +7,5 @@
 /target/
 *.fixture
 *.md.out
+.verify-artifacts/
 .DS_Store

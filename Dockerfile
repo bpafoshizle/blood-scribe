@@ -12,6 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    git \
     clang \
     lld \
     binutils \
@@ -42,11 +43,12 @@ ENV BLOOD_CC="clang"
 ENV BLOOD_CPU="generic"
 
 WORKDIR /src
-COPY package.blood blood-lint.json ./
+COPY package.blood package.lock blood-lint.json ./
 COPY csrc ./csrc
 COPY src ./src
 
 RUN mkdir -p /out \
+    && blood pkg fetch \
     && blood check --all-errors \
     && blood lint \
     && blood build --release --symbols -o /tmp/blood-scribe.sym

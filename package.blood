@@ -22,4 +22,5 @@ Package {
             ld_flags: ["-L/opt/homebrew/lib"]
         }
     }
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }
