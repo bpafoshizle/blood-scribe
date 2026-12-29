@@ -1,0 +1,261 @@
+namespace blood_scribe
+
+priv fn print_usage() needs { std.sys.Stdio } {
+    let msg = """
+blood-scribe — Standalone multi-stream speech transcription engine
+
+Usage:
+  blood-scribe [serve] [--bind HOST:PORT]
+  blood-scribe replay <fixture-file> [--output <markdown-file>]
+  blood-scribe gen-fixture <fixture-file> [--codec opus|pcm_s16le] [--session-id <id>]
+  blood-scribe --help
+
+Environment:
+  BLOOD_SCRIBE_BIND               TCP bind address (default: 0.0.0.0:7474)
+  BLOOD_SCRIBE_AUTH_TOKEN         Optional shared token for session_start auth
+  BLOOD_SCRIBE_STT_WORKERS        Concurrent STT worker count (default: 4)
+  BLOOD_SCRIBE_OUTPUT_DIR         Optional directory for saving <session_id>.md
+  BLOOD_SCRIBE_SILENCE_MS         Silence gap threshold in ms (default: 650)
+  BLOOD_SCRIBE_MIN_UTTERANCE_MS   Minimum utterance duration in ms (default: 300)
+  BLOOD_SCRIBE_MIN_RMS            Minimum PCM RMS energy floor (default: 150)
+  BLOOD_SCRIBE_MAX_UTTERANCE_MS   Maximum utterance duration in ms (default: 25000)
+  STT_BACKEND                     'openai' (default) or 'mock'
+  STT_PRIMARY_URL / STT_API_URL   Primary OpenAI-compatible transcription endpoint
+  STT_PRIMARY_MODEL / STT_MODEL   Primary model name (default: whisper-large-v3-turbo)
+  STT_PRIMARY_API_KEY / GROQ_API_KEY  API key (optional for local LAN servers)
+  STT_FALLBACK_URL                Optional failover endpoint URL
+"""
+    let _ = try {
+        std.sys.Stdio.write_out(std.bytes.of_str(msg))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn run_serve(args: Vec<str>, initial_config: EngineConfig) -> u8 needs {
+    std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Signals, OpusLib, CurlLib, std.tasks.Tasks
+} {
+    let config = initial_config.clone()
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--bind" && i + 1 < args.len() {
+            config.bind_addr = args[i + 1].clone()
+            i += 2
+        } else if arg == "--help" || arg == "-h" {
+            print_usage()
+            return 0
+        } else {
+            std.sys.Stdio.eprintln("blood-scribe: unknown serve flag: $arg")
+            return 2
+        }
+    }
+
+    CurlLib.global_init()
+    let stt_cfg = config.stt.clone()
+
+    provide { SttBackend.Live(stt_cfg) } {
+        let watcher_ch = std.sync.Channel.new<std.sys.SignalWatcher>(1)
+        let has_watcher = try {
+            let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
+            match watcher_ch.send(move w) {
+                .Ok(()) => true
+                .Err(std.sync.SendError.Closed { item }) | .Err(std.sync.SendError.Full { item }) => {
+                    let _ = try { std.sys.SignalWatcher.close(move item)?; true } catch { std.sys.IoError { .. } => false }
+                    false
+                }
+            }
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+
+        let rc: u8 = 0
+        scope {
+            let token = std.tasks.scope_token()
+            if !has_watcher {
+                std.sync.Channel.close(watcher_ch)
+            }
+            let sig_task = fork {
+                let w_opt: Option<std.sys.SignalWatcher> = try {
+                    Option.Some(watcher_ch.recv()?)
+                } catch {
+                    std.sync.ChannelClosed { .. } => .None
+                }
+                match move w_opt {
+                    .Some(watcher) => {
+                        while !token.is_cancelled() {
+                            let sig_opt: Option<std.sys.Signal> = try {
+                                std.sys.Signals.wait(watcher, .Some(250000000))?
+                            } catch {
+                                std.sys.IoError { .. } => .None
+                            }
+                            if sig_opt.is_some() {
+                                std.sys.Stdio.eprintln("blood-scribe: shutdown signal received, stopping...")
+                                token.cancel()
+                                break
+                            }
+                        }
+                        let _ = try {
+                            std.sys.SignalWatcher.close(move watcher)?
+                            true
+                        } catch {
+                            std.sys.IoError { .. } => false
+                        }
+                    }
+                    .None => {}
+                }
+            }
+
+            let serve_res = try {
+                run_tcp_server(config, 0)?
+                0u8
+            } catch {
+                err => {
+                    std.sys.Stdio.eprintln("blood-scribe: server error: $err")
+                    1u8
+                }
+            }
+            rc = serve_res
+            token.cancel()
+            std.sync.Channel.close(watcher_ch)
+            std.tasks.Task.join_ok(move sig_task)
+        }
+        std.sync.Channel.close_drain(move watcher_ch) { move w =>
+            let _ = try { std.sys.SignalWatcher.close(move w)?; true } catch { std.sys.IoError { .. } => false }
+        }
+        rc
+    }
+}
+
+priv fn run_replay(args: Vec<str>, config: EngineConfig) -> u8 needs {
+    std.sys.Fs, std.sys.Clock, std.sys.Stdio, OpusLib, CurlLib, std.tasks.Tasks
+} {
+    let input_path = ""
+    let output_path = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        if (arg == "--output" || arg == "-o") && i + 1 < args.len() {
+            output_path = args[i + 1].clone()
+            i += 2
+        } else if arg == "--help" || arg == "-h" {
+            print_usage()
+            return 0
+        } else if input_path.is_empty() {
+            input_path = arg.clone()
+            i += 1
+        } else {
+            std.sys.Stdio.eprintln("blood-scribe: unexpected replay argument: $arg")
+            return 2
+        }
+    }
+    if input_path.is_empty() {
+        std.sys.Stdio.eprintln("blood-scribe: replay requires <fixture-file>")
+        return 2
+    }
+
+    CurlLib.global_init()
+    let stt_cfg = config.stt.clone()
+
+    provide { SttBackend.Live(stt_cfg) } {
+        try {
+            let artifact = replay_fixture_file(input_path, config)?
+            if output_path.is_empty() {
+                std.sys.Stdio.write_out(std.bytes.of_str(artifact.markdown))?
+            } else {
+                std.sys.write_text(output_path, artifact.markdown)?
+            }
+            0u8
+        } catch {
+            ReplayError.Io { .. } | ReplayError.Wire { .. } | ReplayError.Codec { .. } | ReplayError.Pipeline { .. } => {
+                std.sys.Stdio.eprintln("blood-scribe: replay failed")
+                1u8
+            }
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("blood-scribe: failed to write output")
+                1u8
+            }
+        }
+    }
+}
+
+priv fn run_gen_fixture(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, OpusLib } {
+    let output_path = ""
+    let codec_name = "opus"
+    let session_id = "fixture-session-001"
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--codec" && i + 1 < args.len() {
+            codec_name = args[i + 1].clone()
+            i += 2
+        } else if arg == "--session-id" && i + 1 < args.len() {
+            session_id = args[i + 1].clone()
+            i += 2
+        } else if arg == "--help" || arg == "-h" {
+            print_usage()
+            return 0
+        } else if output_path.is_empty() {
+            output_path = arg.clone()
+            i += 1
+        } else {
+            std.sys.Stdio.eprintln("blood-scribe: unexpected gen-fixture argument: $arg")
+            return 2
+        }
+    }
+    if output_path.is_empty() {
+        std.sys.Stdio.eprintln("blood-scribe: gen-fixture requires <output-file>")
+        return 2
+    }
+    let codec = match AudioCodec.from_name(codec_name) {
+        .Some(c) => c
+        .None => {
+            std.sys.Stdio.eprintln("blood-scribe: unsupported codec '$codec_name' (expected opus or pcm_s16le)")
+            return 2
+        }
+    }
+    try {
+        let msgs = build_synthetic_fixture_messages(codec, session_id)?
+        write_fixture_file(output_path, msgs)?
+        std.sys.Stdio.eprintln("blood-scribe: generated $codec_name fixture at $output_path")
+        0u8
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("blood-scribe: gen-fixture failed: $err")
+            1u8
+        }
+    }
+}
+
+/// CLI entrypoint for blood-scribe.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, OpusLib, CurlLib } {
+        let args = std.os.args()
+        let config = EngineConfig.from_env()
+        if args.is_empty() {
+            return run_serve([], config)
+        }
+        let cmd = args[0]
+        let rest: Vec<str> = []
+        for i in 1..args.len() {
+            rest.push(args[i].clone())
+        }
+        if cmd == "serve" {
+            run_serve(rest, config)
+        } else if cmd == "replay" {
+            run_replay(rest, config)
+        } else if cmd == "gen-fixture" {
+            run_gen_fixture(rest)
+        } else if cmd == "--help" || cmd == "-h" || cmd == "help" {
+            print_usage()
+            0u8
+        } else if cmd.starts_with("--") {
+            run_serve(args, config)
+        } else {
+            std.sys.Stdio.eprintln("blood-scribe: unknown command '$cmd'")
+            print_usage()
+            2u8
+        }
+    }
+}

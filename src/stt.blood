@@ -1,0 +1,313 @@
+namespace blood_scribe
+
+/// Raw C11 libcurl multipart/form-data POST FFI binding (zero std.Unsafe in Blood).
+pub shareable extern service CurlLib {
+    fn global_init() = "bs_curl_global_init"
+    fn post_wav(
+        url: std.ffi.CStr,
+        auth_header: std.ffi.CStr,
+        model: std.ffi.CStr,
+        language: std.ffi.CStr,
+        response_format: std.ffi.CStr,
+        wav: [u8],
+        connect_timeout_ms: u64,
+        total_timeout_ms: u64,
+        mut out_buf: [u8],
+        mut out_len: u64,
+        mut out_http_status: i32,
+        mut out_truncated: i32,
+    ) -> i32 = "bs_curl_post_wav"
+}
+
+/// Errors produced by an STT backend.
+@derive(Eq, Show)
+pub enum SttError {
+    InvalidArgument { reason: str }
+    TransportFailed { curl_code: i32, url: str }
+    HttpStatus { status: i32, url: str, body: str }
+    ResponseTruncated { url: str }
+    BadResponse { reason: str }
+}
+
+/// Shareable STT Backend seam: converts one normalized 16 kHz mono Utterance into an optional TranscriptSegment.
+pub shareable service SttBackend {
+    fn transcribe(utterance: Utterance) -> Option<TranscriptSegment> fails { SttError }
+    fn label() -> str
+}
+
+/// Maximum response body accepted from an HTTP STT endpoint (512 KiB).
+pub const STT_RESPONSE_CAP: u64 = 524288
+
+/// Hallucination filter thresholds for Whisper verbose_json segments.
+pub const MAX_NO_SPEECH_PROB: f64 = 0.6
+pub const MAX_COMPRESSION_RATIO: f64 = 2.4
+pub const SHORT_UTTERANCE_MS: u64 = 2000
+
+priv fn ascii_to_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let raw = std.bytes.of_str(s)
+    for b in raw {
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn strip_edge_punct(s: str) -> str {
+    let raw = std.bytes.of_str(s)
+    let start: u64 = 0
+    let end: u64 = raw.len()
+    while start < end && is_trim_punct(raw[start]) {
+        start += 1
+    }
+    while end > start && is_trim_punct(raw[end - 1]) {
+        end -= 1
+    }
+    try {
+        std.text.from_utf8_slice(raw[start..end])?
+    } catch {
+        std.Malformed { .. } => s.trim()
+    }
+}
+
+priv fn is_trim_punct(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13 || b == 46 || b == 33 || b == 63 || b == 44 || b == 59 || b == 58
+}
+
+/// Detects common Whisper phantom outro hallucinations on short utterances (< 2000 ms).
+pub fn is_phantom_outro(text: str, utterance_dur_ms: u64) -> bool {
+    if utterance_dur_ms >= SHORT_UTTERANCE_MS {
+        return false
+    }
+    let norm = strip_edge_punct(ascii_to_lower(text))
+    if norm.is_empty() {
+        return true
+    }
+    norm == "thank you for watching" ||
+        norm.starts_with("thank you for watching ") ||
+        norm == "thanks for watching" ||
+        norm.starts_with("thanks for watching ") ||
+        norm == "subtitles by" ||
+        norm.starts_with("subtitles by ") ||
+        norm == "mbc" ||
+        norm.starts_with("mbc ")
+}
+
+/// Parses an OpenAI-compatible transcription JSON response (verbose_json or plain JSON),
+/// applying Whisper hallucination filtering. Returns `.None` if filtered as silence/hallucination.
+pub fn parse_stt_json(body: [u8], utterance_dur_ms: u64) -> Option<str> fails { SttError } {
+    let val = try {
+        std.json.Value.parse_bytes(body)?
+    } catch {
+        std.json.Bad { .. } => fail .BadResponse { reason: "invalid JSON from STT endpoint" }
+    }
+    if !val.is_object() {
+        fail .BadResponse { reason: "STT response is not a JSON object" }
+    }
+
+    let extracted = match val.get_view("segments") {
+        .Some(segs) if segs.is_array() && segs.len() > 0 => {
+            let kept: Vec<str> = []
+            for i in 0..segs.len() {
+                match segs.at_view(i) {
+                    .Some(seg) => {
+                        let no_speech = match seg.get_view("no_speech_prob") {
+                            .Some(v) => v.as_f64() ?? 0.0
+                            .None => 0.0
+                        }
+                        let comp_ratio = match seg.get_view("compression_ratio") {
+                            .Some(v) => v.as_f64() ?? 0.0
+                            .None => 0.0
+                        }
+                        if no_speech > MAX_NO_SPEECH_PROB || comp_ratio > MAX_COMPRESSION_RATIO {
+                            continue
+                        }
+                        match seg.get_view("text") {
+                            .Some(tv) => match tv.as_str() {
+                                .Some(t) => {
+                                    let trimmed = t.trim()
+                                    if !trimmed.is_empty() {
+                                        kept.push(trimmed)
+                                    }
+                                }
+                                .None => {}
+                            }
+                            .None => {}
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            if kept.is_empty() {
+                return .None
+            }
+            std.text.join(kept, " ")
+        }
+        _ => match val.get_view("text") {
+            .Some(tv) => match tv.as_str() {
+                .Some(t) => t.trim()
+                .None => fail .BadResponse { reason: "STT response 'text' is not a string" }
+            }
+            .None => fail .BadResponse { reason: "STT response missing 'text' field" }
+        }
+    }
+
+    let cleaned = extracted.trim()
+    if cleaned.is_empty() || is_phantom_outro(cleaned, utterance_dur_ms) {
+        return .None
+    }
+    .Some(cleaned)
+}
+
+/// Deterministic mock transcription for offline testing and CI.
+pub fn mock_transcribe(utterance: Utterance) -> Option<TranscriptSegment> {
+    if utterance.pcm_s16.is_empty() {
+        return .None
+    }
+    let dur_ms = samples_duration_ms(utterance.pcm_s16.len())
+    let text = "Utterance #${utterance.seq} from ${utterance.speaker_name} (${dur_ms}ms)."
+    .Some(TranscriptSegment {
+        speaker_id: utterance.speaker_id.clone()
+        speaker_name: utterance.speaker_name.clone()
+        start_ms: utterance.start_ms
+        end_ms: utterance.end_ms
+        seq: utterance.seq
+        text
+    })
+}
+
+priv fn should_failover(err: SttError) -> bool {
+    match err {
+        .TransportFailed { .. } => true
+        .HttpStatus { status, .. } => status >= 500 || status == 429 || status == 408
+        _ => false
+    }
+}
+
+priv fn post_wav_to_endpoint(
+    endpoint: SttEndpoint,
+    language: str,
+    wav_bytes: [u8],
+    utterance_dur_ms: u64,
+) -> Option<str> needs { CurlLib } fails { SttError } {
+    let auth_header = if endpoint.api_key.is_empty() {
+        ""
+    } else {
+        "Authorization: Bearer ${endpoint.api_key}"
+    }
+
+    let resp_buf = std.bytes.Bytes.zeroed(STT_RESPONSE_CAP)
+    let resp_len: u64 = 0
+    let http_status: i32 = 0
+    let truncated: i32 = 0
+
+    let curl_rc = provide { std.mem.Arena } {
+        let c_url = try {
+            std.ffi.CStr.from_str(endpoint.url)?
+        } catch {
+            std.Malformed { .. } => fail .InvalidArgument { reason: "URL contains NUL byte" }
+        }
+        let c_auth = try {
+            std.ffi.CStr.from_str(auth_header)?
+        } catch {
+            std.Malformed { .. } => fail .InvalidArgument { reason: "auth header contains NUL byte" }
+        }
+        let c_model = try {
+            std.ffi.CStr.from_str(endpoint.model)?
+        } catch {
+            std.Malformed { .. } => fail .InvalidArgument { reason: "model contains NUL byte" }
+        }
+        let c_lang = try {
+            std.ffi.CStr.from_str(language)?
+        } catch {
+            std.Malformed { .. } => fail .InvalidArgument { reason: "language contains NUL byte" }
+        }
+        CurlLib.post_wav(
+            c_url,
+            c_auth,
+            c_model,
+            c_lang,
+            c"verbose_json",
+            wav_bytes,
+            endpoint.connect_timeout_ms,
+            endpoint.total_timeout_ms,
+            mut resp_buf.slice_mut(0, STT_RESPONSE_CAP),
+            mut resp_len,
+            mut http_status,
+            mut truncated,
+        )
+    }
+
+    if curl_rc != 0 {
+        fail .TransportFailed { curl_code: curl_rc, url: endpoint.url.clone() }
+    }
+    if truncated != 0 {
+        fail .ResponseTruncated { url: endpoint.url.clone() }
+    }
+    let body_slice = resp_buf.view_range(0, resp_len)
+    if http_status < 200 || http_status >= 300 {
+        let body_str = std.text.from_utf8_lossy(body_slice)
+        fail .HttpStatus { status: http_status, url: endpoint.url.clone(), body: body_str }
+    }
+
+    parse_stt_json(body_slice, utterance_dur_ms)?
+}
+
+/// Transcribes an Utterance using OpenAI-compatible HTTP endpoint with optional ordered failover.
+pub fn transcribe_http(cfg: SttConfig, utterance: Utterance) -> Option<TranscriptSegment> needs { CurlLib } fails { SttError } {
+    if utterance.pcm_s16.is_empty() {
+        return .None
+    }
+    let wav_bytes = encode_wav_pcm16(utterance.pcm_s16, utterance.sample_rate, TARGET_CHANNELS)
+    let dur_ms = samples_duration_ms(utterance.pcm_s16.len())
+
+    let text_opt = try {
+        post_wav_to_endpoint(cfg.primary, cfg.language, wav_bytes, dur_ms)?
+    } catch {
+        primary_err => match cfg.fallback {
+            .Some(fb) if should_failover(primary_err) => {
+                post_wav_to_endpoint(fb, cfg.language, wav_bytes, dur_ms)?
+            }
+            _ => fail primary_err
+        }
+    }
+
+    match text_opt {
+        .Some(text) => .Some(TranscriptSegment {
+            speaker_id: utterance.speaker_id.clone()
+            speaker_name: utterance.speaker_name.clone()
+            start_ms: utterance.start_ms
+            end_ms: utterance.end_ms
+            seq: utterance.seq
+            text
+        })
+        .None => .None
+    }
+}
+
+/// Deterministic offline MockStt layer.
+pub layer SttBackend.Mock: SttBackend {
+    fn transcribe(utterance: Utterance) -> Option<TranscriptSegment> fails { SttError } {
+        mock_transcribe(utterance)
+    }
+    fn label() -> str {
+        "mock/deterministic"
+    }
+}
+
+/// Configured runtime SttBackend layer (dispatches to Mock or OpenAiHttp with primary/fallback).
+pub layer SttBackend.Live(cfg: SttConfig): SttBackend needs { CurlLib } {
+    fn transcribe(utterance: Utterance) -> Option<TranscriptSegment> fails { SttError } {
+        if cfg.use_mock {
+            mock_transcribe(utterance)
+        } else {
+            transcribe_http(cfg, utterance)?
+        }
+    }
+    fn label() -> str {
+        cfg.backend_label.clone()
+    }
+}

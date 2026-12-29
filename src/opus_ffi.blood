@@ -1,0 +1,161 @@
+namespace blood_scribe
+
+/// Opaque C pointer handle for an allocated libopus decoder.
+@repr(transparent)
+pub struct OpusDecoderHandle {
+    priv raw: u64
+}
+
+/// Opaque C pointer handle for an allocated libopus encoder.
+@repr(transparent)
+pub struct OpusEncoderHandle {
+    priv raw: u64
+}
+
+/// Raw libopus FFI bindings (zero std.Unsafe required).
+pub shareable extern service OpusLib {
+    fn decoder_create(fs: i32, channels: i32, mut err: i32) -> Option<OpusDecoderHandle> = "opus_decoder_create"
+    fn decode(
+        dec: OpusDecoderHandle,
+        @ptr data: [u8],
+        len: i32,
+        @ptr mut pcm: [i16],
+        frame_size: i32,
+        decode_fec: i32,
+    ) -> i32 = "opus_decode"
+    fn decoder_destroy(dec: OpusDecoderHandle) = "opus_decoder_destroy"
+
+    fn encoder_create(fs: i32, channels: i32, application: i32, mut err: i32) -> Option<OpusEncoderHandle> = "opus_encoder_create"
+    fn encode(
+        enc: OpusEncoderHandle,
+        @ptr pcm: [i16],
+        frame_size: i32,
+        @ptr mut data: [u8],
+        max_data_bytes: i32,
+    ) -> i32 = "opus_encode"
+    fn encoder_destroy(enc: OpusEncoderHandle) = "opus_encoder_destroy"
+}
+
+/// Errors produced by libopus operations.
+@derive(Copy, Eq, Show)
+pub enum OpusError {
+    InitFailed { code: i32 }
+    DecodeFailed { code: i32 }
+    EncodeFailed { code: i32 }
+    InvalidFrameSize { samples: u64 }
+}
+
+/// Opus application mode for voice encoding.
+pub const OPUS_APPLICATION_VOIP: i32 = 2048
+
+/// Maximum single Opus packet duration at 16 kHz is 120 ms (1920 samples).
+pub const OPUS_MAX_FRAME_SAMPLES_16K: u64 = 1920
+
+/// Safe wrapper around a libopus decoder producing 16 kHz mono i16 PCM.
+pub struct OpusDecoder {
+    priv handle: OpusDecoderHandle
+    priv scratch: Vec<i16>
+}
+
+/// Creates a new libopus decoder outputting 16 kHz mono PCM.
+pub fn OpusDecoder.new() -> OpusDecoder needs { OpusLib } fails { OpusError } {
+    let err: i32 = 0
+    match OpusLib.decoder_create(16000, 1, mut err) {
+        .Some(handle) => {
+            if err != 0 {
+                OpusLib.decoder_destroy(handle)
+                fail .InitFailed { code: err }
+            }
+            OpusDecoder {
+                handle
+                scratch: Vec.filled<i16>(OPUS_MAX_FRAME_SAMPLES_16K, 0)
+            }
+        }
+        .None => fail .InitFailed { code: err }
+    }
+}
+
+/// Decodes one Opus packet into 16 kHz mono i16 PCM samples.
+pub fn OpusDecoder.decode_frame(mut d: OpusDecoder, packet: [u8]) -> Vec<i16> needs { OpusLib } fails { OpusError } {
+    if packet.len() == 0 {
+        return []
+    }
+    let decoded = OpusLib.decode(
+        d.handle,
+        packet,
+        packet.len().to_i32(),
+        mut d.scratch.view_of_mut(),
+        OPUS_MAX_FRAME_SAMPLES_16K.to_i32(),
+        0,
+    )
+    if decoded < 0 {
+        fail .DecodeFailed { code: decoded }
+    }
+    let count = decoded.to_u64()
+    let out: Vec<i16> = Vec.with_capacity(count)
+    for i in 0..count {
+        out.push(d.scratch[i])
+    }
+    out
+}
+
+/// Destroys the underlying libopus decoder handle.
+pub fn OpusDecoder.destroy(move d: OpusDecoder) needs { OpusLib } {
+    OpusLib.decoder_destroy(d.handle)
+}
+
+/// Safe wrapper around a libopus encoder (used for fixture generation and tests).
+pub struct OpusEncoder {
+    priv handle: OpusEncoderHandle
+    priv channels: u16
+    priv scratch: Vec<u8>
+}
+
+/// Creates a libopus encoder at the specified sample rate and channel count.
+pub fn OpusEncoder.new(sample_rate: u32, channels: u16) -> OpusEncoder needs { OpusLib } fails { OpusError } {
+    let err: i32 = 0
+    match OpusLib.encoder_create(sample_rate.to_i32(), channels.to_i32(), OPUS_APPLICATION_VOIP, mut err) {
+        .Some(handle) => {
+            if err != 0 {
+                OpusLib.encoder_destroy(handle)
+                fail .InitFailed { code: err }
+            }
+            OpusEncoder {
+                handle
+                channels
+                scratch: Vec.filled<u8>(4000, 0)
+            }
+        }
+        .None => fail .InitFailed { code: err }
+    }
+}
+
+/// Encodes one frame of interleaved PCM samples into an Opus packet.
+pub fn OpusEncoder.encode_frame(mut e: OpusEncoder, pcm: [i16], frame_size_per_ch: u32) -> Vec<u8> needs { OpusLib } fails { OpusError } {
+    let expected = frame_size_per_ch.to_u64() * e.channels.to_u64()
+    if pcm.len() < expected {
+        fail .InvalidFrameSize { samples: pcm.len() }
+    }
+    let max_out = e.scratch.len().to_i32()
+    let encoded = OpusLib.encode(
+        e.handle,
+        pcm,
+        frame_size_per_ch.to_i32(),
+        mut e.scratch.view_of_mut(),
+        max_out,
+    )
+    if encoded < 0 {
+        fail .EncodeFailed { code: encoded }
+    }
+    let count = encoded.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(count)
+    for i in 0..count {
+        out.push(e.scratch[i])
+    }
+    out
+}
+
+/// Destroys the underlying libopus encoder handle.
+pub fn OpusEncoder.destroy(move e: OpusEncoder) needs { OpusLib } {
+    OpusLib.encoder_destroy(e.handle)
+}

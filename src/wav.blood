@@ -1,0 +1,33 @@
+namespace blood_scribe
+
+/// Encodes signed 16-bit PCM samples with a standard 44-byte RIFF/WAVE header in pure Blood.
+pub fn encode_wav_pcm16(samples: [i16], sample_rate: u32, channels: u16) -> Vec<u8> {
+    let bits_per_sample: u16 = 16
+    let block_align: u16 = channels * (bits_per_sample / 8)
+    let byte_rate: u32 = sample_rate * block_align.to_u32()
+    let data_bytes: u64 = samples.len() * 2
+    let data_size_u32: u32 = data_bytes.to_u32()
+    let riff_size_u32: u32 = 36 + data_size_u32
+
+    let out = std.bytes.Bytes.with_capacity(44 + data_bytes)
+    // RIFF header
+    out.push_str("RIFF")
+    out.push_u32_le(riff_size_u32)
+    out.push_str("WAVE")
+    // fmt subchunk
+    out.push_str("fmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(channels)
+    out.push_u32_le(sample_rate)
+    out.push_u32_le(byte_rate)
+    out.push_u16_le(block_align)
+    out.push_u16_le(bits_per_sample)
+    // data subchunk
+    out.push_str("data")
+    out.push_u32_le(data_size_u32)
+    for s in samples {
+        out.push_u16_le(s.to_u16())
+    }
+    out.into_vec()
+}

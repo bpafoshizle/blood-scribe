@@ -1,0 +1,245 @@
+namespace blood_scribe
+
+/// Errors produced by the CLI fixture replayer or generator.
+@derive(Eq, Show)
+pub enum ReplayError {
+    Io(std.sys.IoError)
+    Wire(WireError)
+    Codec(CodecError)
+    Pipeline(PipelineError)
+}
+
+/// Generates a synthetic mono sine wave of `duration_ms` at `sample_rate` and `freq_hz`.
+pub fn generate_sine_pcm(sample_rate: u32, duration_ms: u64, freq_hz: f64, amplitude: f64) -> Vec<i16> {
+    let count = (sample_rate.to_u64() * duration_ms) / 1000
+    let out: Vec<i16> = Vec.with_capacity(count)
+    let sr_f = sample_rate.to_f64()
+    for i in 0..count {
+        let t = i.to_f64() / sr_f
+        let v = std.f64.sin(std.f64.TAU * freq_hz * t) * amplitude
+        out.push(v.to_i16())
+    }
+    out
+}
+
+/// Interleaves a mono PCM slice into stereo (`L == R`) for 2-channel codec testing.
+pub fn mono_to_stereo(mono: [i16]) -> Vec<i16> {
+    let out: Vec<i16> = Vec.with_capacity(mono.len() * 2)
+    for s in mono {
+        out.push(s)
+        out.push(s)
+    }
+    out
+}
+
+/// Serializes signed 16-bit PCM samples as little-endian bytes.
+pub fn pcm_to_le_bytes(samples: [i16]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(samples.len() * 2)
+    for s in samples {
+        out.push_u16_le(s.to_u16())
+    }
+    out.into_vec()
+}
+
+/// Builds a synthetic two-speaker Recording Session (Alice + Bob) as a sequence of
+/// WireMessages using either real `libopus`-encoded 48 kHz stereo frames or raw 16 kHz mono PCM.
+pub fn build_synthetic_fixture_messages(codec: AudioCodec, session_id: str) -> Vec<WireMessage> needs { OpusLib } fails { ReplayError } {
+    let msgs: Vec<WireMessage> = []
+    let sr: u32 = match codec {
+        .Opus => 48000
+        .PcmS16Le => 16000
+    }
+    let ch: u16 = match codec {
+        .Opus => 2
+        .PcmS16Le => 1
+    }
+
+    msgs.push(.SessionStart(SessionStart {
+        protocol_version: WIRE_PROTOCOL_VERSION
+        auth_token: ""
+        session_id: session_id.clone()
+        source: "fixture"
+        title: "standup-demo"
+        codec
+        sample_rate: sr
+        channels: ch
+    }))
+    msgs.push(.SpeakerMeta(SpeakerMeta { speaker_id: "spk-alice", speaker_name: "Alice" }))
+    msgs.push(.SpeakerMeta(SpeakerMeta { speaker_id: "spk-bob", speaker_name: "Bob" }))
+
+    let base_ts: u64 = 1735456500000
+    let frame_ms: u64 = 20
+
+    match codec {
+        .Opus => {
+            let enc_alice = try {
+                OpusEncoder.new(48000, 2)?
+            } catch {
+                e => fail .Codec(.Opus(e))
+            }
+            defer enc_alice.destroy()
+
+            let enc_bob = try {
+                OpusEncoder.new(48000, 2)?
+            } catch {
+                e => fail .Codec(.Opus(e))
+            }
+            defer enc_bob.destroy()
+
+            let frame_samples_48k: u32 = 960 // 20 ms at 48 kHz per channel
+
+            // Alice speaks 600 ms starting at +1000 ms (440 Hz tone).
+            let alice_tone = mono_to_stereo(generate_sine_pcm(48000, 600, 440.0, 12000.0))
+            let alice_frames = 600u64 / frame_ms
+            for i in 0..alice_frames {
+                let start = i * frame_samples_48k.to_u64() * 2
+                let end = start + frame_samples_48k.to_u64() * 2
+                let pkt = try {
+                    enc_alice.encode_frame(alice_tone[start..end], frame_samples_48k)?
+                } catch {
+                    e => fail .Codec(.Opus(e))
+                }
+                msgs.push(.AudioFrame(AudioFrame {
+                    timestamp_ms: base_ts + 1000 + i * frame_ms
+                    seq: i.to_u32()
+                    speaker_id: "spk-alice"
+                    payload: pkt
+                }))
+            }
+            msgs.push(.SpeakerSilence(SpeakerSilence {
+                speaker_id: "spk-alice"
+                timestamp_ms: base_ts + 1600
+            }))
+
+            // Bob speaks 600 ms starting at +3000 ms (587 Hz tone).
+            let bob_tone = mono_to_stereo(generate_sine_pcm(48000, 600, 587.0, 11000.0))
+            let bob_frames = 600u64 / frame_ms
+            for i in 0..bob_frames {
+                let start = i * frame_samples_48k.to_u64() * 2
+                let end = start + frame_samples_48k.to_u64() * 2
+                let pkt = try {
+                    enc_bob.encode_frame(bob_tone[start..end], frame_samples_48k)?
+                } catch {
+                    e => fail .Codec(.Opus(e))
+                }
+                msgs.push(.AudioFrame(AudioFrame {
+                    timestamp_ms: base_ts + 3000 + i * frame_ms
+                    seq: i.to_u32()
+                    speaker_id: "spk-bob"
+                    payload: pkt
+                }))
+            }
+            msgs.push(.SpeakerSilence(SpeakerSilence {
+                speaker_id: "spk-bob"
+                timestamp_ms: base_ts + 3600
+            }))
+        }
+        .PcmS16Le => {
+            let frame_samples_16k: u64 = 320 // 20 ms at 16 kHz mono
+
+            // Alice speaks 600 ms starting at +1000 ms.
+            let alice_tone = generate_sine_pcm(16000, 600, 440.0, 12000.0)
+            let alice_frames = 600u64 / frame_ms
+            for i in 0..alice_frames {
+                let start = i * frame_samples_16k
+                let end = start + frame_samples_16k
+                msgs.push(.AudioFrame(AudioFrame {
+                    timestamp_ms: base_ts + 1000 + i * frame_ms
+                    seq: i.to_u32()
+                    speaker_id: "spk-alice"
+                    payload: pcm_to_le_bytes(alice_tone[start..end])
+                }))
+            }
+            msgs.push(.SpeakerSilence(SpeakerSilence {
+                speaker_id: "spk-alice"
+                timestamp_ms: base_ts + 1600
+            }))
+
+            // Bob speaks 600 ms starting at +3000 ms.
+            let bob_tone = generate_sine_pcm(16000, 600, 587.0, 11000.0)
+            let bob_frames = 600u64 / frame_ms
+            for i in 0..bob_frames {
+                let start = i * frame_samples_16k
+                let end = start + frame_samples_16k
+                msgs.push(.AudioFrame(AudioFrame {
+                    timestamp_ms: base_ts + 3000 + i * frame_ms
+                    seq: i.to_u32()
+                    speaker_id: "spk-bob"
+                    payload: pcm_to_le_bytes(bob_tone[start..end])
+                }))
+            }
+            msgs.push(.SpeakerSilence(SpeakerSilence {
+                speaker_id: "spk-bob"
+                timestamp_ms: base_ts + 3600
+            }))
+        }
+    }
+
+    msgs.push(.SessionEnd(SessionEnd {
+        session_id: session_id.clone()
+        reason: "fixture_complete"
+    }))
+    msgs
+}
+
+/// Encodes a sequence of WireMessages into a standalone binary fixture file.
+pub fn write_fixture_file(path: str, messages: Vec<WireMessage>) needs { std.sys.Fs } fails { ReplayError } {
+    let out = std.bytes.Bytes.with_capacity(4096)
+    for msg in messages {
+        let frame = try {
+            encode_wire_message(msg)?
+        } catch {
+            e => fail .Wire(e)
+        }
+        out.push_bytes(frame)
+    }
+    try {
+        std.sys.Fs.write(path, out.into_vec())?
+    } catch {
+        e => fail .Io(e)
+    }
+}
+
+/// Reads all framed WireMessages from a standalone fixture file.
+pub fn read_fixture_file(path: str) -> Vec<WireMessage> needs { std.sys.Fs } fails { ReplayError } {
+    let raw = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        e => fail .Io(e)
+    }
+    let buf = std.bytes.Bytes.from_vec(move raw)
+    let msgs: Vec<WireMessage> = []
+    while !buf.is_empty() {
+        let frame_opt = try {
+            try_decode_raw_frame(mut buf)?
+        } catch {
+            e => fail .Wire(e)
+        }
+        match frame_opt {
+            .Some(frame) => {
+                let msg = try {
+                    decode_wire_message(frame)?
+                } catch {
+                    e => fail .Wire(e)
+                }
+                msgs.push(move msg)
+            }
+            .None => fail .Wire(.InvalidFrame { reason: "truncated trailing frame in fixture file" })
+        }
+    }
+    msgs
+}
+
+/// Replays a standalone fixture file directly through the full transcription pipeline
+/// without TCP or external capture clients.
+pub fn replay_fixture_file(
+    path: str,
+    config: EngineConfig,
+) -> TranscriptArtifact needs { std.sys.Fs, OpusLib, SttBackend, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio } fails { ReplayError } {
+    let msgs = read_fixture_file(path)?
+    try {
+        run_session_messages(msgs, config)?
+    } catch {
+        e => fail .Pipeline(e)
+    }
+}

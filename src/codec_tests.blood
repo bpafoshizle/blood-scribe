@@ -1,0 +1,73 @@
+namespace blood_scribe
+
+test "codec: real libopus 48kHz stereo encode -> 16kHz mono decode" {
+    provide { OpusLib } {
+        let enc = OpusEncoder.new(48000, 2)?
+        defer enc.destroy()
+        let dec = OpusDecoder.new()?
+        defer dec.destroy()
+
+        // Generate 200 ms (10 x 20ms frames) of 440 Hz tone at 48 kHz stereo.
+        let mono_48k = generate_sine_pcm(48000, 200, 440.0, 14000.0)
+        let stereo_48k = mono_to_stereo(mono_48k)
+
+        let total_decoded: Vec<i16> = []
+        for i in 0..10u64 {
+            let start = i * 960 * 2
+            let end = start + 960 * 2
+            let pkt = enc.encode_frame(stereo_48k[start..end], 960)?
+            assert pkt.len() > 0
+            let pcm_16k = dec.decode_frame(pkt)?
+            // 20 ms at 16 kHz mono == 320 samples
+            assert pcm_16k.len() == 320
+            for s in pcm_16k {
+                total_decoded.push(s)
+            }
+        }
+        assert total_decoded.len() == 3200
+        // Decoded signal should carry strong tone energy (RMS well above silence floor).
+        let rms = pcm_rms(total_decoded)
+        assert rms > 2000
+    }
+}
+
+test "codec: SessionCodecDecoder isolates Opus state per Speaker Track" {
+    provide { OpusLib } {
+        let enc_a = OpusEncoder.new(48000, 2)?
+        defer enc_a.destroy()
+        let enc_b = OpusEncoder.new(48000, 2)?
+        defer enc_b.destroy()
+
+        let session_dec = SessionCodecDecoder.new(.Opus, 48000, 2)?
+        defer session_dec.close()
+
+        let tone_a = mono_to_stereo(generate_sine_pcm(48000, 100, 330.0, 12000.0))
+        let tone_b = mono_to_stereo(generate_sine_pcm(48000, 100, 660.0, 10000.0))
+
+        for i in 0..5u64 {
+            let s = i * 960 * 2
+            let e = s + 960 * 2
+            let pkt_a = enc_a.encode_frame(tone_a[s..e], 960)?
+            let pkt_b = enc_b.encode_frame(tone_b[s..e], 960)?
+            let out_a = session_dec.decode_track("spk-a", pkt_a)?
+            let out_b = session_dec.decode_track("spk-b", pkt_b)?
+            assert out_a.len() == 320
+            assert out_b.len() == 320
+        }
+    }
+}
+
+test "codec: PcmS16LeDecoder 16kHz mono passthrough and 48kHz stereo decimation" {
+    let mono_dec = PcmS16LeDecoder.new(16000, 1)?
+    let input: Vec<i16> = [0, 1000, -1000, 32767, -32768]
+    let raw = pcm_to_le_bytes(input)
+    let out = mono_dec.decode(raw)
+    assert out == input
+
+    // 48 kHz stereo -> 16 kHz mono: 3 stereo frames (6 i16 samples) -> 1 mono sample.
+    let stereo_48k_dec = PcmS16LeDecoder.new(48000, 2)?
+    let stereo_samples: Vec<i16> = [600, 600, 900, 900, 1200, 1200]
+    let out_48 = stereo_48k_dec.decode(pcm_to_le_bytes(stereo_samples))
+    assert out_48.len() == 1
+    assert out_48[0] == 900
+}

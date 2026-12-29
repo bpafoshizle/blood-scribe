@@ -1,0 +1,10 @@
+/blood-scribe
+/*.o
+/*.a
+/*.so
+/*.dylib
+/.blood/
+/target/
+*.fixture
+*.md.out
+.DS_Store

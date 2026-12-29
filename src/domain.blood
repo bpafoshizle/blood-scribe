@@ -1,0 +1,279 @@
+namespace blood_scribe
+
+/// Supported wire audio codecs for a Recording Session.
+@derive(Copy, Eq, Show)
+pub enum AudioCodec {
+    Opus
+    PcmS16Le
+}
+
+/// Parses a codec name from wire metadata or CLI arguments.
+pub fn AudioCodec.from_name(name: str) -> Option<AudioCodec> {
+    if name == "opus" {
+        .Some(.Opus)
+    } else if name == "pcm_s16le" {
+        .Some(.PcmS16Le)
+    } else {
+        .None
+    }
+}
+
+/// Canonical wire name for a codec.
+pub fn AudioCodec.wire_name(c: AudioCodec) -> str {
+    match c {
+        .Opus => "opus"
+        .PcmS16Le => "pcm_s16le"
+    }
+}
+
+/// Metadata supplied when opening a Recording Session.
+@derive(Eq, Show)
+pub struct SessionStart {
+    pub protocol_version: u32 = 1
+    pub auth_token: str = ""
+    pub session_id: str
+    pub source: str
+    pub title: str
+    pub codec: AudioCodec
+    pub sample_rate: u32 = 48000
+    pub channels: u16 = 2
+}
+
+/// Display name update for a Speaker Track.
+@derive(Eq, Show)
+pub struct SpeakerMeta {
+    pub speaker_id: str
+    pub speaker_name: str
+}
+
+/// A single timestamped, sequenced unit of audio for one Speaker Track.
+@derive(Eq)
+pub struct AudioFrame {
+    pub timestamp_ms: u64
+    pub seq: u32
+    pub speaker_id: str
+    pub payload: Vec<u8>
+}
+
+/// Explicit silence notification for a Speaker Track.
+@derive(Eq, Show)
+pub struct SpeakerSilence {
+    pub speaker_id: str
+    pub timestamp_ms: u64
+}
+
+/// Session termination request.
+@derive(Eq, Show)
+pub struct SessionEnd {
+    pub session_id: str
+    pub reason: str
+}
+
+/// A contiguous span of normalized 16 kHz mono PCM speech isolated from one Speaker Track.
+pub struct Utterance {
+    pub session_id: str
+    pub speaker_id: str
+    pub speaker_name: str
+    pub start_ms: u64
+    pub end_ms: u64
+    pub seq: u32
+    pub sample_rate: u32
+    pub pcm_s16: Vec<i16>
+}
+
+/// Transcribed text produced from a single Utterance.
+@derive(Eq, Show)
+pub struct TranscriptSegment {
+    pub speaker_id: str
+    pub speaker_name: str
+    pub start_ms: u64
+    pub end_ms: u64
+    pub seq: u32
+    pub text: str
+}
+
+/// Finalized output produced at the end of a Recording Session.
+@derive(Eq, Show)
+pub struct TranscriptArtifact {
+    pub session_id: str
+    pub duration_ms: u64
+    pub utterance_count: u64
+    pub speakers: Vec<str>
+    pub stt_backend: str
+    pub markdown: str
+}
+
+/// Configurable thresholds for the Utterance Segmenter.
+@derive(Copy, Eq, Show)
+pub struct SegmenterConfig {
+    pub silence_ms: u64 = 650
+    pub min_utterance_ms: u64 = 300
+    pub min_rms: u64 = 150
+    pub max_utterance_ms: u64 = 25000
+    pub soft_split_ms: u64 = 20000
+}
+
+/// Endpoint configuration for an OpenAI-compatible HTTP transcription server.
+@derive(Eq, Show)
+pub struct SttEndpoint {
+    pub url: str
+    pub model: str
+    pub api_key: str = ""
+    pub connect_timeout_ms: u64 = 3000
+    pub total_timeout_ms: u64 = 30000
+}
+
+/// STT backend configuration supporting mock mode or primary + optional fallback HTTP endpoints.
+@derive(Eq, Show)
+pub struct SttConfig {
+    pub use_mock: bool = false
+    pub backend_label: str = "groq/whisper-large-v3-turbo"
+    pub language: str = ""
+    pub primary: SttEndpoint
+    pub fallback: Option<SttEndpoint> = .None
+}
+
+/// Top-level runtime configuration for the transcription engine.
+@derive(Eq, Show)
+pub struct EngineConfig {
+    pub bind_addr: str = "0.0.0.0:7474"
+    pub auth_token: str = ""
+    pub stt_workers: u64 = 4
+    pub output_dir: str = ""
+    pub segmenter: SegmenterConfig
+    pub stt: SttConfig
+}
+
+/// Target normalized PCM sample rate used throughout segmentation and STT.
+pub const TARGET_SAMPLE_RATE: u32 = 16000
+
+/// Target normalized PCM channel count (mono).
+pub const TARGET_CHANNELS: u16 = 1
+
+/// Loads an optional u64 from an environment variable with a default fallback.
+pub fn env_u64(name: str, fallback: u64) -> u64 needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(raw) => {
+            let trimmed = raw.trim()
+            if trimmed.is_empty() {
+                fallback
+            } else {
+                std.num.parse_u64(trimmed) ?? fallback
+            }
+        }
+        .None => fallback
+    }
+}
+
+/// Loads an optional string from an environment variable, falling back if unset or empty.
+pub fn env_str(name: str, fallback: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(raw) => {
+            let trimmed = raw.trim()
+            if trimmed.is_empty() { fallback } else { trimmed }
+        }
+        .None => fallback
+    }
+}
+
+/// Derives a concise STT backend label from an endpoint URL and model name.
+pub fn derive_stt_label(url: str, model: str) -> str {
+    if url.contains("groq.com") {
+        "groq/$model"
+    } else if url.contains("openai.com") {
+        "openai/$model"
+    } else {
+        "http/$model"
+    }
+}
+
+/// Loads full EngineConfig from process environment variables.
+pub fn EngineConfig.from_env() -> EngineConfig needs { std.sys.Env } {
+    let bind_addr = env_str("BLOOD_SCRIBE_BIND", "0.0.0.0:7474")
+    let auth_token = env_str("BLOOD_SCRIBE_AUTH_TOKEN", "")
+    let workers_raw = env_u64("BLOOD_SCRIBE_STT_WORKERS", 4)
+    let stt_workers = if workers_raw == 0 { 1 } else { workers_raw }
+    let output_dir = env_str("BLOOD_SCRIBE_OUTPUT_DIR", "")
+
+    let silence_ms = env_u64("BLOOD_SCRIBE_SILENCE_MS", 650)
+    let min_utterance_ms = env_u64("BLOOD_SCRIBE_MIN_UTTERANCE_MS", 300)
+    let min_rms = env_u64("BLOOD_SCRIBE_MIN_RMS", 150)
+    let max_utterance_ms = env_u64("BLOOD_SCRIBE_MAX_UTTERANCE_MS", 25000)
+    let default_soft = if max_utterance_ms > 5000 { max_utterance_ms - 5000 } else { (max_utterance_ms * 4) / 5 }
+    let soft_split_ms = env_u64("BLOOD_SCRIBE_SOFT_SPLIT_MS", default_soft)
+
+    let segmenter = SegmenterConfig {
+        silence_ms
+        min_utterance_ms
+        min_rms
+        max_utterance_ms
+        soft_split_ms
+    }
+
+    let backend_env = env_str("STT_BACKEND", "openai")
+    let use_mock = backend_env == "mock"
+    let language = env_str("STT_LANGUAGE", "")
+
+    let groq_key = env_str("GROQ_API_KEY", "")
+    let generic_key = env_str("STT_API_KEY", groq_key)
+    let primary_url = env_str(
+        "STT_PRIMARY_URL",
+        env_str("STT_API_URL", "https://api.groq.com/openai/v1/audio/transcriptions"),
+    )
+    let primary_model = env_str(
+        "STT_PRIMARY_MODEL",
+        env_str("STT_MODEL", "whisper-large-v3-turbo"),
+    )
+    let primary_key = env_str("STT_PRIMARY_API_KEY", generic_key)
+    let primary_connect_ms = env_u64("STT_PRIMARY_CONNECT_TIMEOUT_MS", 3000)
+    let primary_total_ms = env_u64("STT_PRIMARY_TOTAL_TIMEOUT_MS", 30000)
+
+    let primary = SttEndpoint {
+        url: primary_url.clone()
+        model: primary_model.clone()
+        api_key: primary_key
+        connect_timeout_ms: primary_connect_ms
+        total_timeout_ms: primary_total_ms
+    }
+
+    let fallback_url = env_str("STT_FALLBACK_URL", "")
+    let fallback: Option<SttEndpoint> = if fallback_url.is_empty() {
+        .None
+    } else {
+        let fb_model = env_str("STT_FALLBACK_MODEL", "whisper-large-v3-turbo")
+        let fb_key = env_str("STT_FALLBACK_API_KEY", groq_key)
+        let fb_connect_ms = env_u64("STT_FALLBACK_CONNECT_TIMEOUT_MS", 5000)
+        let fb_total_ms = env_u64("STT_FALLBACK_TOTAL_TIMEOUT_MS", 30000)
+        .Some(SttEndpoint {
+            url: fallback_url
+            model: fb_model
+            api_key: fb_key
+            connect_timeout_ms: fb_connect_ms
+            total_timeout_ms: fb_total_ms
+        })
+    }
+
+    let default_label = if use_mock {
+        "mock/deterministic"
+    } else {
+        derive_stt_label(primary_url, primary_model)
+    }
+    let backend_label = env_str("STT_BACKEND_LABEL", default_label)
+
+    let stt = SttConfig {
+        use_mock
+        backend_label
+        language
+        primary
+        fallback
+    }
+
+    EngineConfig {
+        bind_addr
+        auth_token
+        stt_workers
+        output_dir
+        segmenter
+        stt
+    }
+}

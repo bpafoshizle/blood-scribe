@@ -1,0 +1,479 @@
+namespace blood_scribe
+
+/// Maximum allowed wire frame length (16 MiB, includes 1-byte msg_type).
+pub const MAX_FRAME_LEN: u64 = 16777216
+
+/// Wire message type tags (Client -> Engine).
+pub const MSG_SESSION_START: u8 = 0x01
+pub const MSG_SPEAKER_META: u8 = 0x02
+pub const MSG_AUDIO_FRAME: u8 = 0x03
+pub const MSG_SPEAKER_SILENCE: u8 = 0x04
+pub const MSG_SESSION_END: u8 = 0x05
+pub const MSG_PING: u8 = 0x06
+
+/// Wire message type tags (Engine -> Client).
+pub const MSG_SESSION_ACK: u8 = 0x81
+pub const MSG_SEGMENT_READY: u8 = 0x82
+pub const MSG_SESSION_RESULT: u8 = 0x83
+pub const MSG_ERROR: u8 = 0x84
+pub const MSG_PONG: u8 = 0x86
+
+/// Supported wire protocol version.
+pub const WIRE_PROTOCOL_VERSION: u32 = 1
+
+/// Errors raised during wire frame decoding or validation.
+@derive(Eq, Show)
+pub enum WireError {
+    FrameTooLarge { len: u64 }
+    InvalidFrame { reason: str }
+    UnknownMessageType { tag: u8 }
+    MalformedJson { reason: str }
+    MissingField { field: str }
+    UnsupportedCodec { codec: str }
+}
+
+/// Raw unparsed frame extracted from the byte stream.
+@derive(Eq)
+pub struct RawFrame {
+    pub msg_type: u8
+    pub payload: Vec<u8>
+}
+
+/// Engine -> Client session acknowledgement payload.
+@derive(Eq, Show, std.Json)
+pub struct SessionAck {
+    pub session_id: str
+}
+
+/// Engine -> Client live segment notification payload.
+@derive(Eq, Show, std.Json)
+pub struct SegmentReady {
+    pub speaker_id: str
+    pub speaker_name: str
+    pub start_ms: u64
+    pub end_ms: u64
+    pub text: str
+}
+
+/// Engine -> Client final session transcript result payload.
+@derive(Eq, Show, std.Json)
+pub struct SessionResult {
+    pub session_id: str
+    pub duration_ms: u64
+    pub utterance_count: u64
+    pub speakers: Vec<str>
+    pub stt_backend: str
+    pub markdown: str
+}
+
+/// Engine -> Client structured error payload.
+@derive(Eq, Show, std.Json)
+pub struct WireErrorPayload {
+    pub code: str
+    pub message: str
+    pub fatal: bool
+}
+
+/// Ping / Pong heartbeat payload.
+@derive(Copy, Eq, Show, std.Json)
+pub struct PingPong {
+    pub ts_ms: u64
+}
+
+/// JSON helper structs for encoding client-side messages in tests and fixture generators.
+@derive(Eq, Show, std.Json)
+pub struct SessionStartJson {
+    pub protocol_version: u32
+    pub auth_token: str
+    pub session_id: str
+    pub source: str
+    pub title: str
+    pub codec: str
+    pub sample_rate: u32
+    pub channels: u16
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SpeakerMetaJson {
+    pub speaker_id: str
+    pub speaker_name: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SpeakerSilenceJson {
+    pub speaker_id: str
+    pub timestamp_ms: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SessionEndJson {
+    pub session_id: str
+    pub reason: str
+}
+
+/// Parsed wire protocol message.
+@derive(Eq)
+pub enum WireMessage {
+    SessionStart(SessionStart)
+    SpeakerMeta(SpeakerMeta)
+    AudioFrame(AudioFrame)
+    SpeakerSilence(SpeakerSilence)
+    SessionEnd(SessionEnd)
+    Ping(PingPong)
+    SessionAck(SessionAck)
+    SegmentReady(SegmentReady)
+    SessionResult(SessionResult)
+    Error(WireErrorPayload)
+    Pong(PingPong)
+}
+
+/// Wraps a message tag and payload into the length-prefixed wire frame envelope:
+/// `[u32_be frame_len][u8 msg_type][payload]` where `frame_len = 1 + payload.len()`.
+pub fn encode_raw_frame(msg_type: u8, payload: [u8]) -> Vec<u8> fails { WireError } {
+    let frame_len = 1u64 + payload.len()
+    if frame_len > MAX_FRAME_LEN {
+        fail .FrameTooLarge { len: frame_len }
+    }
+    let out = std.bytes.Bytes.with_capacity(4 + frame_len)
+    out.push_u32_be(frame_len.to_u32())
+    out.push_byte(msg_type)
+    out.push_bytes(payload)
+    out.into_vec()
+}
+
+/// Attempts to decode one complete raw frame from the front of `buf`.
+/// Returns `.None` if more bytes are needed. Consumes the frame bytes on `.Some`.
+pub fn try_decode_raw_frame(mut buf: std.bytes.Bytes) -> Option<RawFrame> fails { WireError } {
+    if buf.len() < 4 {
+        return .None
+    }
+    let view_bytes = buf.view_of()
+    let r = std.bytes.Reader.new(view_bytes)
+    let len_u32 = match r.u32_be() {
+        .Some(v) => v
+        .None => return .None
+    }
+    let frame_len = len_u32.to_u64()
+    if frame_len == 0 {
+        fail .InvalidFrame { reason: "frame_len must be >= 1" }
+    }
+    if frame_len > MAX_FRAME_LEN {
+        fail .FrameTooLarge { len: frame_len }
+    }
+    let total_needed = 4 + frame_len
+    if buf.len() < total_needed {
+        return .None
+    }
+    let msg_type = view_bytes[4]
+    let payload_len = frame_len - 1
+    let payload: Vec<u8> = Vec.with_capacity(payload_len)
+    for i in 0..payload_len {
+        payload.push(view_bytes[5 + i])
+    }
+    buf.consume(total_needed)
+    .Some(RawFrame { msg_type, payload })
+}
+
+/// Encodes a binary `0x03 audio_frame` payload.
+pub fn encode_audio_frame_payload(frame: AudioFrame) -> Vec<u8> fails { WireError } {
+    let speaker_bytes = std.bytes.of_str(frame.speaker_id)
+    if speaker_bytes.len() > std.u16.MAX.to_u64() {
+        fail .InvalidFrame { reason: "speaker_id exceeds u16 max length" }
+    }
+    let out = std.bytes.Bytes.with_capacity(14 + speaker_bytes.len() + frame.payload.len())
+    out.push_u64_be(frame.timestamp_ms)
+    out.push_u32_be(frame.seq)
+    out.push_u16_be(speaker_bytes.len().to_u16())
+    out.push_bytes(speaker_bytes)
+    out.push_bytes(frame.payload)
+    out.into_vec()
+}
+
+/// Decodes a binary `0x03 audio_frame` payload.
+pub fn decode_audio_frame_payload(payload: [u8]) -> AudioFrame fails { WireError } {
+    if payload.len() < 14 {
+        fail .InvalidFrame { reason: "audio_frame shorter than 14-byte header" }
+    }
+    let r = std.bytes.Reader.new(payload)
+    let timestamp_ms = r.u64_be() ?? 0
+    let seq = r.u32_be() ?? 0
+    let speaker_id_len = (r.u16_be() ?? 0).to_u64()
+    if payload.len() < 14 + speaker_id_len {
+        fail .InvalidFrame { reason: "audio_frame truncated in speaker_id" }
+    }
+    let speaker_id = try {
+        std.text.from_utf8_slice(payload[14..(14 + speaker_id_len)])?
+    } catch {
+        std.Malformed { .. } => fail .InvalidFrame { reason: "speaker_id is not valid UTF-8" }
+    }
+    let audio_start = 14 + speaker_id_len
+    let audio_len = payload.len() - audio_start
+    let audio_bytes: Vec<u8> = Vec.with_capacity(audio_len)
+    for i in 0..audio_len {
+        audio_bytes.push(payload[audio_start + i])
+    }
+    AudioFrame {
+        timestamp_ms
+        seq
+        speaker_id
+        payload: audio_bytes
+    }
+}
+
+priv fn json_req_str(obj: std.json.Value, key: str) -> str fails { WireError } {
+    match obj.get_view(key) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s
+            .None => fail .MalformedJson { reason: "field '$key' must be a string" }
+        }
+        .None => fail .MissingField { field: key.clone() }
+    }
+}
+
+priv fn json_opt_str(obj: std.json.Value, key: str, fallback: str) -> str fails { WireError } {
+    match obj.get_view(key) {
+        .Some(v) => {
+            if v.is_null() {
+                fallback
+            } else {
+                match v.as_str() {
+                    .Some(s) => s
+                    .None => fail .MalformedJson { reason: "field '$key' must be a string" }
+                }
+            }
+        }
+        .None => fallback
+    }
+}
+
+priv fn json_req_u64(obj: std.json.Value, key: str) -> u64 fails { WireError } {
+    match obj.get_view(key) {
+        .Some(v) => match v.as_u64() {
+            .Some(n) => n
+            .None => fail .MalformedJson { reason: "field '$key' must be an unsigned integer" }
+        }
+        .None => fail .MissingField { field: key.clone() }
+    }
+}
+
+priv fn json_opt_u64(obj: std.json.Value, key: str, fallback: u64) -> u64 fails { WireError } {
+    match obj.get_view(key) {
+        .Some(v) => {
+            if v.is_null() {
+                fallback
+            } else {
+                match v.as_u64() {
+                    .Some(n) => n
+                    .None => fail .MalformedJson { reason: "field '$key' must be an unsigned integer" }
+                }
+            }
+        }
+        .None => fallback
+    }
+}
+
+priv fn json_req_bool(obj: std.json.Value, key: str) -> bool fails { WireError } {
+    match obj.get_view(key) {
+        .Some(v) => match v.as_bool() {
+            .Some(b) => b
+            .None => fail .MalformedJson { reason: "field '$key' must be a boolean" }
+        }
+        .None => fail .MissingField { field: key.clone() }
+    }
+}
+
+priv fn parse_json_object(payload: [u8]) -> std.json.Value fails { WireError } {
+    let val = try {
+        std.json.Value.parse_bytes(payload)?
+    } catch {
+        std.json.Bad { .. } => fail .MalformedJson { reason: "invalid JSON payload" }
+    }
+    if !val.is_object() {
+        fail .MalformedJson { reason: "expected JSON object" }
+    }
+    val
+}
+
+/// Parses a RawFrame into a typed WireMessage.
+pub fn decode_wire_message(frame: RawFrame) -> WireMessage fails { WireError } {
+    if frame.msg_type == MSG_SESSION_START {
+        let obj = parse_json_object(frame.payload)?
+        let protocol_version = json_req_u64(obj, "protocol_version")?.to_u32()
+        let auth_token = json_opt_str(obj, "auth_token", "")?
+        let session_id = json_req_str(obj, "session_id")?
+        let source = json_opt_str(obj, "source", "unknown")?
+        let title = json_opt_str(obj, "title", "untitled")?
+        let codec_name = json_req_str(obj, "codec")?
+        let codec = match AudioCodec.from_name(codec_name) {
+            .Some(c) => c
+            .None => fail .UnsupportedCodec { codec: codec_name }
+        }
+        let default_sr: u64 = match codec {
+            .Opus => 48000
+            .PcmS16Le => 16000
+        }
+        let default_ch: u64 = match codec {
+            .Opus => 2
+            .PcmS16Le => 1
+        }
+        let sample_rate = json_opt_u64(obj, "sample_rate", default_sr)?.to_u32()
+        let channels = json_opt_u64(obj, "channels", default_ch)?.to_u16()
+        .SessionStart(SessionStart {
+            protocol_version
+            auth_token
+            session_id
+            source
+            title
+            codec
+            sample_rate
+            channels
+        })
+    } else if frame.msg_type == MSG_SPEAKER_META {
+        let obj = parse_json_object(frame.payload)?
+        let speaker_id = json_req_str(obj, "speaker_id")?
+        let speaker_name = json_req_str(obj, "speaker_name")?
+        .SpeakerMeta(SpeakerMeta { speaker_id, speaker_name })
+    } else if frame.msg_type == MSG_AUDIO_FRAME {
+        .AudioFrame(decode_audio_frame_payload(frame.payload)?)
+    } else if frame.msg_type == MSG_SPEAKER_SILENCE {
+        let obj = parse_json_object(frame.payload)?
+        let speaker_id = json_req_str(obj, "speaker_id")?
+        let timestamp_ms = json_req_u64(obj, "timestamp_ms")?
+        .SpeakerSilence(SpeakerSilence { speaker_id, timestamp_ms })
+    } else if frame.msg_type == MSG_SESSION_END {
+        let obj = parse_json_object(frame.payload)?
+        let session_id = json_req_str(obj, "session_id")?
+        let reason = json_opt_str(obj, "reason", "")?
+        .SessionEnd(SessionEnd { session_id, reason })
+    } else if frame.msg_type == MSG_PING {
+        let obj = parse_json_object(frame.payload)?
+        let ts_ms = json_req_u64(obj, "ts_ms")?
+        .Ping(PingPong { ts_ms })
+    } else if frame.msg_type == MSG_SESSION_ACK {
+        let obj = parse_json_object(frame.payload)?
+        let session_id = json_req_str(obj, "session_id")?
+        .SessionAck(SessionAck { session_id })
+    } else if frame.msg_type == MSG_SEGMENT_READY {
+        let obj = parse_json_object(frame.payload)?
+        .SegmentReady(SegmentReady {
+            speaker_id: json_req_str(obj, "speaker_id")?
+            speaker_name: json_req_str(obj, "speaker_name")?
+            start_ms: json_req_u64(obj, "start_ms")?
+            end_ms: json_req_u64(obj, "end_ms")?
+            text: json_req_str(obj, "text")?
+        })
+    } else if frame.msg_type == MSG_SESSION_RESULT {
+        let obj = parse_json_object(frame.payload)?
+        let speakers: Vec<str> = []
+        match obj.get_view("speakers") {
+            .Some(arr) => {
+                if !arr.is_array() {
+                    fail .MalformedJson { reason: "field 'speakers' must be an array" }
+                }
+                for i in 0..arr.len() {
+                    match arr.at_view(i) {
+                        .Some(item) => match item.as_str() {
+                            .Some(s) => speakers.push(s)
+                            .None => fail .MalformedJson { reason: "speaker entry must be a string" }
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            .None => fail .MissingField { field: "speakers" }
+        }
+        .SessionResult(SessionResult {
+            session_id: json_req_str(obj, "session_id")?
+            duration_ms: json_req_u64(obj, "duration_ms")?
+            utterance_count: json_req_u64(obj, "utterance_count")?
+            speakers
+            stt_backend: json_req_str(obj, "stt_backend")?
+            markdown: json_req_str(obj, "markdown")?
+        })
+    } else if frame.msg_type == MSG_ERROR {
+        let obj = parse_json_object(frame.payload)?
+        .Error(WireErrorPayload {
+            code: json_req_str(obj, "code")?
+            message: json_req_str(obj, "message")?
+            fatal: json_req_bool(obj, "fatal")?
+        })
+    } else if frame.msg_type == MSG_PONG {
+        let obj = parse_json_object(frame.payload)?
+        let ts_ms = json_req_u64(obj, "ts_ms")?
+        .Pong(PingPong { ts_ms })
+    } else {
+        fail .UnknownMessageType { tag: frame.msg_type }
+    }
+}
+
+/// Encodes a typed WireMessage into a complete framed wire packet.
+pub fn encode_wire_message(msg: WireMessage) -> Vec<u8> fails { WireError } {
+    match msg {
+        .SessionStart(s) => {
+            let j = SessionStartJson {
+                protocol_version: s.protocol_version
+                auth_token: s.auth_token.clone()
+                session_id: s.session_id.clone()
+                source: s.source.clone()
+                title: s.title.clone()
+                codec: s.codec.wire_name()
+                sample_rate: s.sample_rate
+                channels: s.channels
+            }
+            let json = std.json.encode(j)
+            encode_raw_frame(MSG_SESSION_START, std.bytes.of_str(json))?
+        }
+        .SpeakerMeta(m) => {
+            let j = SpeakerMetaJson {
+                speaker_id: m.speaker_id.clone()
+                speaker_name: m.speaker_name.clone()
+            }
+            let json = std.json.encode(j)
+            encode_raw_frame(MSG_SPEAKER_META, std.bytes.of_str(json))?
+        }
+        .AudioFrame(f) => {
+            let payload = encode_audio_frame_payload(f)?
+            encode_raw_frame(MSG_AUDIO_FRAME, payload)?
+        }
+        .SpeakerSilence(s) => {
+            let j = SpeakerSilenceJson {
+                speaker_id: s.speaker_id.clone()
+                timestamp_ms: s.timestamp_ms
+            }
+            let json = std.json.encode(j)
+            encode_raw_frame(MSG_SPEAKER_SILENCE, std.bytes.of_str(json))?
+        }
+        .SessionEnd(e) => {
+            let j = SessionEndJson {
+                session_id: e.session_id.clone()
+                reason: e.reason.clone()
+            }
+            let json = std.json.encode(j)
+            encode_raw_frame(MSG_SESSION_END, std.bytes.of_str(json))?
+        }
+        .Ping(p) => {
+            let json = std.json.encode(p)
+            encode_raw_frame(MSG_PING, std.bytes.of_str(json))?
+        }
+        .SessionAck(a) => {
+            let json = std.json.encode(a)
+            encode_raw_frame(MSG_SESSION_ACK, std.bytes.of_str(json))?
+        }
+        .SegmentReady(seg) => {
+            let json = std.json.encode(seg)
+            encode_raw_frame(MSG_SEGMENT_READY, std.bytes.of_str(json))?
+        }
+        .SessionResult(res) => {
+            let json = std.json.encode(res)
+            encode_raw_frame(MSG_SESSION_RESULT, std.bytes.of_str(json))?
+        }
+        .Error(err) => {
+            let json = std.json.encode(err)
+            encode_raw_frame(MSG_ERROR, std.bytes.of_str(json))?
+        }
+        .Pong(p) => {
+            let json = std.json.encode(p)
+            encode_raw_frame(MSG_PONG, std.bytes.of_str(json))?
+        }
+    }
+}

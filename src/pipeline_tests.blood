@@ -1,0 +1,207 @@
+namespace blood_scribe
+
+priv fn test_engine_config(bind_addr: str, auth_token: str) -> EngineConfig {
+    EngineConfig {
+        bind_addr: bind_addr.clone()
+        auth_token: auth_token.clone()
+        stt_workers: 2
+        output_dir: ""
+        segmenter: SegmenterConfig {}
+        stt: SttConfig {
+            use_mock: true
+            backend_label: "mock/deterministic"
+            language: ""
+            primary: SttEndpoint { url: "", model: "" }
+            fallback: .None
+        }
+    }
+}
+
+test "pipeline: end-to-end multi-speaker Opus session produces Markdown artifact" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Fixed, std.sys.Stdio.Null, OpusLib, SttBackend.Mock } {
+        let msgs = build_synthetic_fixture_messages(.Opus, "e2e-opus-1")?
+        let cfg = test_engine_config("127.0.0.1:0", "")
+        let artifact = run_session_messages(msgs, cfg)?
+        assert artifact.session_id == "e2e-opus-1"
+        assert artifact.utterance_count == 2
+        assert artifact.speakers == ["Alice", "Bob"]
+        assert artifact.stt_backend == "mock/deterministic"
+        assert artifact.markdown.contains("**[00:00:00] Alice:** Utterance #0 from Alice")
+        assert artifact.markdown.contains("**[00:00:02] Bob:** Utterance #0 from Bob")
+    }
+}
+
+test "pipeline: end-to-end multi-speaker PCM session produces Markdown artifact" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Fixed, std.sys.Stdio.Null, OpusLib, SttBackend.Mock } {
+        let msgs = build_synthetic_fixture_messages(.PcmS16Le, "e2e-pcm-1")?
+        let cfg = test_engine_config("127.0.0.1:0", "")
+        let artifact = run_session_messages(msgs, cfg)?
+        assert artifact.session_id == "e2e-pcm-1"
+        assert artifact.utterance_count == 2
+        assert artifact.speakers == ["Alice", "Bob"]
+        assert artifact.markdown.contains("**[00:00:00] Alice:** Utterance #0 from Alice (600ms).")
+        assert artifact.markdown.contains("**[00:00:02] Bob:** Utterance #0 from Bob (600ms).")
+    }
+}
+
+test "replay: writes and replays standalone Opus fixture file" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OpusLib, SttBackend.Mock } {
+        let tmp = std.r#test.TempDir.with_prefix("blood-scribe-replay-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let fixture_path = tmp.join("demo.fixture")?
+
+        let msgs = build_synthetic_fixture_messages(.Opus, "replay-opus-1")?
+        write_fixture_file(fixture_path, msgs)?
+
+        let cfg = test_engine_config("127.0.0.1:0", "")
+        let artifact = replay_fixture_file(fixture_path, cfg)?
+        assert artifact.session_id == "replay-opus-1"
+        assert artifact.utterance_count == 2
+        assert artifact.speakers == ["Alice", "Bob"]
+        assert artifact.markdown.contains("type: voice-transcript")
+    }
+}
+
+priv fn recv_client_message(
+    fd: std.os.Fd,
+    mut buf: std.bytes.Bytes,
+) -> Option<WireMessage> needs { std.sys.Net } fails { WireError, std.sys.IoError } {
+    while true {
+        if try_decode_raw_frame(mut buf)? is .Some(raw) {
+            return .Some(decode_wire_message(raw)?)
+        }
+        let n = std.sys.Net.recv(fd, mut buf)?
+        if n == 0 {
+            return .None
+        }
+    }
+    .None
+}
+
+test "server: live TCP loopback multi-speaker Opus session with ping/pong and segment_ready" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OpusLib, SttBackend.Mock } {
+        let cfg = test_engine_config("127.0.0.1:0", "top-secret")
+        let port_ch = std.sync.Channel.new<u16>(1)
+        defer std.sync.Channel.release(move port_ch)
+
+        scope {
+            let server_task = fork {
+                let _ = try {
+                    run_tcp_server_notify(cfg.clone(), 1, port_ch)?
+                    true
+                } catch {
+                    ServerError.InvalidBindAddress { .. } | ServerError.Io { .. } => false
+                }
+            }
+            defer std.tasks.Task.join_ok(move server_task)
+            errdefer std.tasks.scope_token().cancel()
+
+            let port = port_ch.recv()?
+            let addr = std.sys.SocketAddr.localhost(port)
+            let client_fd = std.sys.Net.connect(addr, .None)?
+            defer std.sys.Net.close_quiet(move client_fd)
+
+            let rx = std.bytes.Bytes.with_capacity(4096)
+
+            // 1. Ping before session_start -> Pong
+            std.sys.Net.send(client_fd, encode_wire_message(.Ping(PingPong { ts_ms: 123456 }))?)?
+            let pong_opt = recv_client_message(client_fd, mut rx)?
+            assert pong_opt == .Some(.Pong(PingPong { ts_ms: 123456 }))
+
+            // 2. Send full Opus session with matching auth_token
+            let msgs = build_synthetic_fixture_messages(.Opus, "tcp-opus-1")?
+            let start_msg = match msgs[0] {
+                .SessionStart(s) => WireMessage.SessionStart(SessionStart {
+                    auth_token: "top-secret"
+                    ..s.clone()
+                })
+                _ => { assert false; return }
+            }
+            std.sys.Net.send(client_fd, encode_wire_message(start_msg)?)?
+
+            // Expect session_ack
+            let ack_opt = recv_client_message(client_fd, mut rx)?
+            assert ack_opt == .Some(.SessionAck(SessionAck { session_id: "tcp-opus-1" }))
+
+            // Stream remaining messages (speaker_meta, audio_frames, speaker_silence, session_end)
+            for i in 1..msgs.len() {
+                std.sys.Net.send(client_fd, encode_wire_message(msgs[i])?)?
+            }
+
+            // Read live segment_ready events followed by final session_result
+            let live_segments: u64 = 0
+            let final_result: Option<SessionResult> = .None
+            while true {
+                let m_opt = recv_client_message(client_fd, mut rx)?
+                let .Some(m) = m_opt else { break }
+                match m {
+                    .SegmentReady(_) => {
+                        live_segments += 1
+                    }
+                    .SessionResult(res) => {
+                        final_result = .Some(res)
+                        break
+                    }
+                    _ => {}
+                }
+            }
+
+            assert live_segments == 2
+            let .Some(res) = final_result else { assert false; return }
+            assert res.session_id == "tcp-opus-1"
+            assert res.utterance_count == 2
+            assert res.speakers == ["Alice", "Bob"]
+            assert res.stt_backend == "mock/deterministic"
+            assert res.markdown.contains("# Voice Transcript \u{2014} standup-demo")
+            assert res.markdown.contains("**[00:00:00] Alice:**")
+            assert res.markdown.contains("**[00:00:02] Bob:**")
+        }
+    }
+}
+
+test "server: rejects mismatched auth_token with fatal unauthorized error" {
+    provide { std.sys.Host, std.tasks.PoolTasks, OpusLib, SttBackend.Mock } {
+        let cfg = test_engine_config("127.0.0.1:0", "expected-token")
+        let port_ch = std.sync.Channel.new<u16>(1)
+        defer std.sync.Channel.release(move port_ch)
+
+        scope {
+            let server_task = fork {
+                let _ = try {
+                    run_tcp_server_notify(cfg.clone(), 1, port_ch)?
+                    true
+                } catch {
+                    ServerError.InvalidBindAddress { .. } | ServerError.Io { .. } => false
+                }
+            }
+            defer std.tasks.Task.join_ok(move server_task)
+            errdefer std.tasks.scope_token().cancel()
+
+            let port = port_ch.recv()?
+            let client_fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+            defer std.sys.Net.close_quiet(move client_fd)
+
+            let bad_start = WireMessage.SessionStart(SessionStart {
+                protocol_version: 1
+                auth_token: "wrong-token"
+                session_id: "unauth-1"
+                source: "client"
+                title: "room"
+                codec: .PcmS16Le
+                sample_rate: 16000
+                channels: 1
+            })
+            std.sys.Net.send(client_fd, encode_wire_message(bad_start)?)?
+
+            let rx = std.bytes.Bytes.with_capacity(1024)
+            let resp = recv_client_message(client_fd, mut rx)?
+            match resp {
+                .Some(.Error(e)) => {
+                    assert e.code == "unauthorized"
+                    assert e.fatal
+                }
+                _ => assert false
+            }
+        }
+    }
+}

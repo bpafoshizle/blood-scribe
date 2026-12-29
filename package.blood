@@ -1,0 +1,25 @@
+Package {
+    name: "blood_scribe"
+    version: "0.1.0"
+    toolchain: "0.0.26"
+    entry: "blood_scribe.main"
+    ffi: Ffi {
+        symbols: [
+            "opus_decoder_create",
+            "opus_decode",
+            "opus_decoder_destroy",
+            "opus_encoder_create",
+            "opus_encode",
+            "opus_encoder_destroy",
+            "bs_curl_post_wav",
+            "bs_curl_global_init",
+        ]
+        common: Link {
+            c_sources: ["csrc/curl_shim.c"]
+            libs: ["opus", "curl"]
+        }
+        macos: Link {
+            ld_flags: ["-L/opt/homebrew/lib"]
+        }
+    }
+}

@@ -1,0 +1,494 @@
+namespace blood_scribe
+
+/// Errors produced by the TCP IngestAdapter server.
+@derive(Eq, Show)
+pub enum ServerError {
+    InvalidBindAddress { raw: str }
+    Io(std.sys.IoError)
+}
+
+/// Parses a `host:port` bind address string into a `std.sys.SocketAddr`.
+pub fn parse_bind_addr(raw: str) -> std.sys.SocketAddr fails { ServerError } {
+    try {
+        std.sys.SocketAddr.parse(raw)?
+    } catch {
+        std.Malformed { .. } => fail .InvalidBindAddress { raw: raw.clone() }
+    }
+}
+
+priv fn send_wire_frame_locked(
+    fd: std.os.Fd,
+    send_lock: std.sync.Shared<std.sync.Mutex<u8>>,
+    msg: WireMessage,
+) needs { std.sys.Net } {
+    let encoded_opt: Option<Vec<u8>> = try {
+        Option.Some(encode_wire_message(msg)?)
+    } catch {
+        WireError.FrameTooLarge { .. }
+            | WireError.InvalidFrame { .. }
+            | WireError.UnknownMessageType { .. }
+            | WireError.MalformedJson { .. }
+            | WireError.MissingField { .. }
+            | WireError.UnsupportedCodec { .. } => .None
+    }
+    if encoded_opt is .Some(bytes) {
+        std.sync.Shared.with_mutex(send_lock) { _ =>
+            let _ = try {
+                std.sys.Net.send(fd, bytes)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+        }
+    }
+}
+
+priv fn send_wire_error(
+    fd: std.os.Fd,
+    send_lock: std.sync.Shared<std.sync.Mutex<u8>>,
+    code: str,
+    message: str,
+    fatal: bool,
+) needs { std.sys.Net } {
+    send_wire_frame_locked(
+        fd,
+        send_lock,
+        .Error(WireErrorPayload { code: code.clone(), message: message.clone(), fatal }),
+    )
+}
+
+priv fn read_next_wire_message(
+    fd: std.os.Fd,
+    mut rx_buf: std.bytes.Bytes,
+) -> Option<WireMessage> needs { std.sys.Net } fails { WireError, std.sys.IoError } {
+    while true {
+        if try_decode_raw_frame(mut rx_buf)? is .Some(raw) {
+            return .Some(decode_wire_message(raw)?)
+        }
+        let n = std.sys.Net.recv(fd, mut rx_buf)?
+        if n == 0 {
+            return .None
+        }
+    }
+    .None
+}
+
+/// Handles a single persistent TCP Recording Session connection to completion.
+pub fn handle_session_connection(
+    move client_fd: std.os.Fd,
+    config: EngineConfig,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, OpusLib, SttBackend, std.tasks.Tasks } {
+    defer std.sys.Net.close_quiet(move client_fd)
+
+    let send_lock = std.sync.Shared.new_mutex(0u8)
+    defer std.sync.Shared.release_mutex(move send_lock)
+
+    let rx_buf = std.bytes.Bytes.with_capacity(65536)
+
+    // Phase 1: Wait for session_start (allowing ping/pong before start).
+    let start_opt: Option<SessionStart> = .None
+    while start_opt.is_none() {
+        let msg_opt = try {
+            read_next_wire_message(client_fd, mut rx_buf)?
+        } catch {
+            WireError.FrameTooLarge { len } => {
+                send_wire_error(client_fd, send_lock, "frame_too_large", "frame length $len exceeds max", true)
+                return
+            }
+            WireError.UnsupportedCodec { codec } => {
+                send_wire_error(client_fd, send_lock, "unsupported_codec", "unsupported codec: $codec", true)
+                return
+            }
+            WireError.InvalidFrame { reason } => {
+                send_wire_error(client_fd, send_lock, "invalid_frame", reason, true)
+                return
+            }
+            WireError.UnknownMessageType { tag } => {
+                send_wire_error(client_fd, send_lock, "unknown_message_type", "unknown wire message tag: $tag", true)
+                return
+            }
+            WireError.MalformedJson { reason } => {
+                send_wire_error(client_fd, send_lock, "malformed_json", reason, true)
+                return
+            }
+            WireError.MissingField { field } => {
+                send_wire_error(client_fd, send_lock, "missing_field", "missing required field: $field", true)
+                return
+            }
+            std.sys.IoError { .. } => {
+                return
+            }
+        }
+        let .Some(msg) = msg_opt else { return }
+        match msg {
+            .Ping(p) => {
+                send_wire_frame_locked(client_fd, send_lock, .Pong(p))
+            }
+            .SessionStart(s) => {
+                if s.protocol_version != WIRE_PROTOCOL_VERSION {
+                    send_wire_error(
+                        client_fd,
+                        send_lock,
+                        "unsupported_protocol",
+                        "unsupported protocol_version: ${s.protocol_version}",
+                        true,
+                    )
+                    return
+                }
+                if !config.auth_token.is_empty() && s.auth_token != config.auth_token {
+                    send_wire_error(
+                        client_fd,
+                        send_lock,
+                        "unauthorized",
+                        "invalid auth_token",
+                        true,
+                    )
+                    return
+                }
+                start_opt = .Some(s)
+            }
+            _ => {
+                send_wire_error(
+                    client_fd,
+                    send_lock,
+                    "unexpected_message",
+                    "expected session_start as first message",
+                    true,
+                )
+                return
+            }
+        }
+    }
+
+    let .Some(start) = start_opt else { return }
+    let started_wall = std.sys.Clock.wall()
+
+    let codec_dec_res = try {
+        Option.Some(SessionCodecDecoder.new(start.codec, start.sample_rate, start.channels)?)
+    } catch {
+        err => {
+            send_wire_error(client_fd, send_lock, "codec_init_failed", "$err", true)
+            .None
+        }
+    }
+    let .Some(codec_dec) = codec_dec_res else { return }
+    defer codec_dec.close()
+
+    // Acknowledge session open.
+    send_wire_frame_locked(
+        client_fd,
+        send_lock,
+        .SessionAck(SessionAck { session_id: start.session_id.clone() }),
+    )
+
+    let segmenter = UtteranceSegmenter.new(start.session_id, config.segmenter)
+
+    let worker_count = if config.stt_workers == 0 { 1 } else { config.stt_workers }
+    let channel_cap = std.num.max(worker_count * 4, 16)
+    let work_ch = std.sync.Channel.new<Utterance>(channel_cap)
+    let collected = std.sync.Shared.new_mutex(CollectedSegments {
+        segments: []
+        stt_errors: []
+    })
+    let first_frame_ms_shared = std.sync.Shared.new_mutex(Option<u64>.None)
+
+    let last_frame_ms: u64 = 0
+    let fatal_error: bool = false
+
+    scope {
+        let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..worker_count {
+            workers.push_linear(fork {
+                let shared_col = collected.share()
+                let shared_lock = send_lock.share()
+                let shared_anchor = first_frame_ms_shared.share()
+                while true {
+                    let utt_opt: Option<Utterance> = try {
+                        Option.Some(work_ch.recv()?)
+                    } catch {
+                        std.sync.ChannelClosed { .. } => .None
+                    }
+                    let .Some(utt) = utt_opt else { break }
+                    let seg_res = try {
+                        SttBackend.transcribe(utt)?
+                    } catch {
+                        err => {
+                            let msg = "stt error: $err"
+                            std.sys.Stdio.eprintln("blood-scribe: $msg")
+                            std.sync.Shared.with_mutex(shared_col) { mut state =>
+                                state.stt_errors.push(msg.clone())
+                            }
+                            Option<TranscriptSegment>.None
+                        }
+                    }
+                    if seg_res is .Some(seg) {
+                        let anchor_ms = std.sync.Shared.with_mutex(shared_anchor) { a => a ?? 0 }
+                        let rel_start = if seg.start_ms >= anchor_ms { seg.start_ms - anchor_ms } else { 0 }
+                        let rel_end = if seg.end_ms >= anchor_ms { seg.end_ms - anchor_ms } else { rel_start }
+                        let ready_msg = SegmentReady {
+                            speaker_id: seg.speaker_id.clone()
+                            speaker_name: seg.speaker_name.clone()
+                            start_ms: rel_start
+                            end_ms: rel_end
+                            text: seg.text.clone()
+                        }
+                        std.sync.Shared.with_mutex(shared_col) { mut state =>
+                            state.segments.push(move seg)
+                        }
+                        send_wire_frame_locked(client_fd, shared_lock, .SegmentReady(ready_msg))
+                    }
+                }
+                std.sync.Shared.release_mutex(move shared_col)
+                std.sync.Shared.release_mutex(move shared_lock)
+                std.sync.Shared.release_mutex(move shared_anchor)
+            })
+        }
+
+        // Phase 2: Ingest loop until session_end or client disconnect.
+        while true {
+            let msg_opt = try {
+                read_next_wire_message(client_fd, mut rx_buf)?
+            } catch {
+                WireError.FrameTooLarge { len } => {
+                    send_wire_error(client_fd, send_lock, "frame_too_large", "frame length $len exceeds max", true)
+                    fatal_error = true
+                    Option<WireMessage>.None
+                }
+                WireError.InvalidFrame { reason } => {
+                    send_wire_error(client_fd, send_lock, "invalid_frame", reason, true)
+                    fatal_error = true
+                    Option<WireMessage>.None
+                }
+                WireError.UnknownMessageType { tag } => {
+                    send_wire_error(client_fd, send_lock, "unknown_message_type", "unknown wire message tag: $tag", true)
+                    fatal_error = true
+                    Option<WireMessage>.None
+                }
+                WireError.MalformedJson { reason } => {
+                    send_wire_error(client_fd, send_lock, "malformed_json", reason, true)
+                    fatal_error = true
+                    Option<WireMessage>.None
+                }
+                WireError.MissingField { field } => {
+                    send_wire_error(client_fd, send_lock, "missing_field", "missing field: $field", true)
+                    fatal_error = true
+                    Option<WireMessage>.None
+                }
+                WireError.UnsupportedCodec { codec } => {
+                    send_wire_error(client_fd, send_lock, "unsupported_codec", "unsupported codec: $codec", true)
+                    fatal_error = true
+                    Option<WireMessage>.None
+                }
+                std.sys.IoError { .. } => {
+                    Option<WireMessage>.None
+                }
+            }
+            let .Some(msg) = msg_opt else { break }
+            match msg {
+                .SpeakerMeta(meta) => {
+                    segmenter.set_speaker_name(meta.speaker_id, meta.speaker_name)
+                }
+                .AudioFrame(frame) => {
+                    std.sync.Shared.with_mutex(first_frame_ms_shared) { mut anchor =>
+                        if anchor.is_none() {
+                            anchor = .Some(frame.timestamp_ms)
+                        }
+                    }
+                    let pcm_opt = try {
+                        Option.Some(codec_dec.decode_track(frame.speaker_id, frame.payload)?)
+                    } catch {
+                        err => {
+                            std.sys.Stdio.eprintln("blood-scribe: decode error for ${frame.speaker_id}: $err")
+                            Option<Vec<i16>>.None
+                        }
+                    }
+                    if pcm_opt is .Some(pcm) {
+                        let frame_end = frame.timestamp_ms + samples_duration_ms(pcm.len())
+                        if frame_end > last_frame_ms {
+                            last_frame_ms = frame_end
+                        }
+                        let ready = segmenter.push_pcm(frame.speaker_id, frame.timestamp_ms, pcm)
+                        for utt in move ready {
+                            let _ = work_ch.send(move utt)
+                        }
+                    }
+                }
+                .SpeakerSilence(sil) => {
+                    if sil.timestamp_ms > last_frame_ms {
+                        last_frame_ms = sil.timestamp_ms
+                    }
+                    if segmenter.on_speaker_silence(sil.speaker_id) is .Some(utt) {
+                        let _ = work_ch.send(move utt)
+                    }
+                }
+                .Ping(p) => {
+                    send_wire_frame_locked(client_fd, send_lock, .Pong(p))
+                }
+                .SessionEnd(_) => {
+                    break
+                }
+                _ => {}
+            }
+        }
+
+        // Flush all open Speaker Track buffers and drain workers.
+        if !fatal_error {
+            let flushed = segmenter.flush_all()
+            for utt in move flushed {
+                let _ = work_ch.send(move utt)
+            }
+        }
+        std.sync.Channel.close(work_ch)
+
+        workers.drain_with { move w =>
+            std.tasks.Task.join_ok(move w)
+        }
+    }
+
+    std.sync.Channel.release(move work_ch)
+
+    let final_segments = std.sync.Shared.with_mutex(collected) { mut state =>
+        std.mem.take(mut state.segments)
+    }
+    std.sync.Shared.release_mutex(move collected)
+
+    let first_frame_ms = std.sync.Shared.with_mutex(first_frame_ms_shared) { a => a }
+    std.sync.Shared.release_mutex(move first_frame_ms_shared)
+
+    if fatal_error {
+        return
+    }
+
+    let ended_wall = std.sys.Clock.wall()
+    let session_start_ms = first_frame_ms ?? 0
+    let duration_ms = if first_frame_ms.is_some() && last_frame_ms >= session_start_ms {
+        last_frame_ms - session_start_ms
+    } else if ended_wall.ns >= started_wall.ns {
+        ((ended_wall.ns - started_wall.ns) / 1000000).to_u64()
+    } else {
+        0
+    }
+
+    let meta = TranscriptMetadata {
+        session_id: start.session_id
+        source: start.source
+        title: start.title
+        started_at: started_wall
+        ended_at: ended_wall
+        session_start_ms
+        duration_ms
+        stt_backend: SttBackend.label()
+    }
+    let artifact = format_markdown_artifact(meta, final_segments)
+
+    if !config.output_dir.is_empty() {
+        let _ = try {
+            let saved_path = write_artifact_to_dir(config.output_dir, artifact)?
+            std.sys.Stdio.eprintln("blood-scribe: wrote transcript artifact to $saved_path")
+            true
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("blood-scribe: failed to write transcript artifact: $err")
+                false
+            }
+        }
+    }
+
+    send_wire_frame_locked(
+        client_fd,
+        send_lock,
+        .SessionResult(SessionResult {
+            session_id: artifact.session_id
+            duration_ms: artifact.duration_ms
+            utterance_count: artifact.utterance_count
+            speakers: artifact.speakers
+            stt_backend: artifact.stt_backend
+            markdown: artifact.markdown
+        }),
+    )
+}
+
+/// Starts the framed TCP server and accepts concurrent Recording Sessions until cancelled
+/// or `max_sessions` (if > 0) have been accepted.
+/// Starts the framed TCP server and notifies `port_ch` with the bound port once listening.
+pub fn run_tcp_server_notify(
+    config: EngineConfig,
+    max_sessions: u64,
+    port_ch: std.sync.Channel<u16>,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, OpusLib, SttBackend, std.tasks.Tasks } fails { ServerError } {
+    let bind_sock = parse_bind_addr(config.bind_addr)?
+    let listener = try {
+        std.sys.Net.listen(bind_sock, std.sys.ListenOptions { reuse_addr: true })?
+    } catch {
+        e => fail .Io(e)
+    }
+    defer std.sys.Net.close_quiet(move listener)
+
+    let bound_port = try {
+        std.sys.Net.local_port(listener)?
+    } catch {
+        e => fail .Io(e)
+    }
+    let _ = port_ch.try_send(bound_port)
+
+    let bound_addr = bind_sock.with_port(bound_port)
+    let banner = "blood-scribe listening on ${bound_addr.text()} (stt=${SttBackend.label()}, workers=${config.stt_workers})\n"
+    let _ = try {
+        std.sys.Stdio.write_out(std.bytes.of_str(banner))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+
+    let conn_ch = std.sync.Channel.new<std.os.Fd>(64)
+    scope {
+        let session_tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        let accepted: u64 = 0
+        while max_sessions == 0 || accepted < max_sessions {
+            let conn_opt = try {
+                Option.Some(std.sys.Net.accept(listener)?)
+            } catch {
+                std.sys.IoError { .. } => Option<std.os.Fd>.None
+            }
+            let .Some(conn) = conn_opt else { break }
+            accepted += 1
+            match conn_ch.send(move conn) {
+                .Ok(()) => {
+                    session_tasks.push_linear(fork {
+                        let fd_opt: Option<std.os.Fd> = try {
+                            Option.Some(conn_ch.recv()?)
+                        } catch {
+                            std.sync.ChannelClosed { .. } => .None
+                        }
+                        match move fd_opt {
+                            .Some(fd) => handle_session_connection(move fd, config.clone())
+                            .None => {}
+                        }
+                    })
+                }
+                .Err(std.sync.SendError.Closed { item }) | .Err(std.sync.SendError.Full { item }) => {
+                    std.sys.Net.close_quiet(move item)
+                    break
+                }
+            }
+        }
+        std.sync.Channel.close(conn_ch)
+        session_tasks.drain_with { move t =>
+            std.tasks.Task.join_ok(move t)
+        }
+    }
+    std.sync.Channel.close_drain(move conn_ch) { move fd =>
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// Starts the framed TCP server and accepts concurrent Recording Sessions until cancelled
+/// or `max_sessions` (if > 0) have been accepted.
+pub fn run_tcp_server(
+    config: EngineConfig,
+    max_sessions: u64,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, OpusLib, SttBackend, std.tasks.Tasks } fails { ServerError } {
+    let port_ch = std.sync.Channel.new<u16>(1)
+    defer std.sync.Channel.release(move port_ch)
+    run_tcp_server_notify(config, max_sessions, port_ch)?
+}

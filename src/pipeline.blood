@@ -1,0 +1,204 @@
+namespace blood_scribe
+
+/// Errors raised while running a Recording Session pipeline.
+@derive(Eq, Show)
+pub enum PipelineError {
+    Codec(CodecError)
+    Stt(SttError)
+    Wire(WireError)
+    InvalidSession { reason: str }
+}
+
+/// Mutable state collected by STT worker tasks during a Recording Session.
+pub struct CollectedSegments {
+    pub segments: Vec<TranscriptSegment>
+    pub stt_errors: Vec<str>
+}
+
+/// Runs a fixed pool of STT workers draining `work_ch` until closed, collecting
+/// resulting TranscriptSegments and optionally calling `on_segment` for live notifications.
+pub fn run_stt_worker_loop(
+    work_ch: std.sync.Channel<Utterance>,
+    collected: std.sync.Shared<std.sync.Mutex<CollectedSegments>>,
+) needs { SttBackend, std.sys.Stdio } {
+    while true {
+        let utt_opt: Option<Utterance> = try {
+            Option.Some(work_ch.recv()?)
+        } catch {
+            std.sync.ChannelClosed { .. } => .None
+        }
+        let .Some(utt) = utt_opt else { break }
+        let res = try {
+            SttBackend.transcribe(utt)?
+        } catch {
+            err => {
+                let msg = "stt error: $err"
+                std.sys.Stdio.eprintln("blood-scribe: $msg")
+                std.sync.Shared.with_mutex(collected) { mut state =>
+                    state.stt_errors.push(msg.clone())
+                }
+                Option<TranscriptSegment>.None
+            }
+        }
+        if res is .Some(seg) {
+            std.sync.Shared.with_mutex(collected) { mut state =>
+                state.segments.push(move seg)
+            }
+        }
+    }
+}
+
+/// Executes a complete Recording Session from a list of WireMessages (used by CLI replay
+/// and offline tests), using the exact same bounded Channel + fixed STT worker pool
+/// architecture as the live TCP server.
+pub fn run_session_messages(
+    messages: Vec<WireMessage>,
+    config: EngineConfig,
+) -> TranscriptArtifact needs { OpusLib, SttBackend, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio } fails { PipelineError } {
+    let start_opt: Option<SessionStart> = .None
+    let idx: u64 = 0
+    while idx < messages.len() {
+        match messages[idx] {
+            .SessionStart(s) => {
+                start_opt = .Some(s.clone())
+                idx += 1
+                break
+            }
+            .Ping(_) => {
+                idx += 1
+            }
+            _ => fail .InvalidSession { reason: "expected session_start as first session message" }
+        }
+    }
+    let .Some(start) = start_opt else {
+        fail .InvalidSession { reason: "missing session_start message" }
+    }
+    if start.protocol_version != WIRE_PROTOCOL_VERSION {
+        fail .InvalidSession { reason: "unsupported protocol_version ${start.protocol_version}" }
+    }
+
+    let started_wall = std.sys.Clock.wall()
+    let codec_dec = try {
+        SessionCodecDecoder.new(start.codec, start.sample_rate, start.channels)?
+    } catch {
+        e => fail .Codec(e)
+    }
+    defer codec_dec.close()
+
+    let segmenter = UtteranceSegmenter.new(start.session_id, config.segmenter)
+
+    let worker_count = if config.stt_workers == 0 { 1 } else { config.stt_workers }
+    let channel_cap = std.num.max(worker_count * 4, 16)
+    let work_ch = std.sync.Channel.new<Utterance>(channel_cap)
+    let collected = std.sync.Shared.new_mutex(CollectedSegments {
+        segments: []
+        stt_errors: []
+    })
+
+    let first_frame_ms: Option<u64> = .None
+    let last_frame_ms: u64 = 0
+    let decode_err: Option<CodecError> = .None
+
+    scope {
+        let workers = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..worker_count {
+            workers.push_linear(fork {
+                let shared_col = collected.share()
+                run_stt_worker_loop(work_ch, shared_col)
+                std.sync.Shared.release_mutex(move shared_col)
+            })
+        }
+
+        // Feed remaining messages through decode -> segment -> bounded channel.
+        while idx < messages.len() {
+            match messages[idx] {
+                .SpeakerMeta(meta) => {
+                    segmenter.set_speaker_name(meta.speaker_id, meta.speaker_name)
+                }
+                .AudioFrame(frame) => {
+                    if first_frame_ms.is_none() {
+                        first_frame_ms = .Some(frame.timestamp_ms)
+                    }
+                    let pcm_opt: Option<Vec<i16>> = try {
+                        Option.Some(codec_dec.decode_track(frame.speaker_id, frame.payload)?)
+                    } catch {
+                        e => {
+                            decode_err = .Some(e)
+                            .None
+                        }
+                    }
+                    let .Some(pcm) = pcm_opt else { break }
+                    let frame_end = frame.timestamp_ms + samples_duration_ms(pcm.len())
+                    if frame_end > last_frame_ms {
+                        last_frame_ms = frame_end
+                    }
+                    let ready = segmenter.push_pcm(frame.speaker_id, frame.timestamp_ms, pcm)
+                    for utt in move ready {
+                        let _ = work_ch.send(move utt)
+                    }
+                }
+                .SpeakerSilence(sil) => {
+                    if sil.timestamp_ms > last_frame_ms {
+                        last_frame_ms = sil.timestamp_ms
+                    }
+                    if segmenter.on_speaker_silence(sil.speaker_id) is .Some(utt) {
+                        let _ = work_ch.send(move utt)
+                    }
+                }
+                .SessionEnd(_) => {
+                    break
+                }
+                .Ping(_) => {}
+                _ => {}
+            }
+            idx += 1
+        }
+
+        // Flush all remaining open Speaker Track buffers before closing the channel.
+        if decode_err.is_none() {
+            let flushed = segmenter.flush_all()
+            for utt in move flushed {
+                let _ = work_ch.send(move utt)
+            }
+        }
+        std.sync.Channel.close(work_ch)
+
+        workers.drain_with { move w =>
+            std.tasks.Task.join_ok(move w)
+        }
+    }
+
+    std.sync.Channel.release(move work_ch)
+
+    if decode_err is .Some(err) {
+        std.sync.Shared.release_mutex(move collected)
+        fail .Codec(err)
+    }
+
+    let final_segments = std.sync.Shared.with_mutex(collected) { mut state =>
+        std.mem.take(mut state.segments)
+    }
+    std.sync.Shared.release_mutex(move collected)
+
+    let ended_wall = std.sys.Clock.wall()
+    let session_start_ms = first_frame_ms ?? 0
+    let duration_ms = if first_frame_ms.is_some() && last_frame_ms >= session_start_ms {
+        last_frame_ms - session_start_ms
+    } else if ended_wall.ns >= started_wall.ns {
+        ((ended_wall.ns - started_wall.ns) / 1000000).to_u64()
+    } else {
+        0
+    }
+
+    let meta = TranscriptMetadata {
+        session_id: start.session_id
+        source: start.source
+        title: start.title
+        started_at: started_wall
+        ended_at: ended_wall
+        session_start_ms
+        duration_ms
+        stt_backend: SttBackend.label()
+    }
+    format_markdown_artifact(meta, final_segments)
+}

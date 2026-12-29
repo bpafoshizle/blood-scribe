@@ -1,0 +1,113 @@
+namespace blood_scribe
+
+priv fn speech_frame_20ms(amp: i16) -> Vec<i16> {
+    Vec.filled<i16>(320, amp)
+}
+
+priv fn silence_frame_20ms() -> Vec<i16> {
+    Vec.filled<i16>(320, 0)
+}
+
+test "segmenter: splits on timestamp gap >= silence_ms and flushes remaining" {
+    let cfg = SegmenterConfig {}
+    let seg = UtteranceSegmenter.new("s1", cfg)
+    seg.set_speaker_name("u1", "Alice")
+
+    let emitted: Vec<Utterance> = []
+    // Utterance 1: 400 ms of speech starting at t=1000
+    for i in 0..20u64 {
+        let u = seg.push_pcm("u1", 1000 + i * 20, speech_frame_20ms(3000))
+        for item in move u { emitted.push(move item) }
+    }
+    assert emitted.len() == 0
+
+    // Gap of 700 ms (next frame at t=2100 >= 1400 + 650) triggers emission of Utterance 1
+    for i in 0..20u64 {
+        let u = seg.push_pcm("u1", 2100 + i * 20, speech_frame_20ms(3000))
+        for item in move u { emitted.push(move item) }
+    }
+    assert emitted.len() == 1
+    assert emitted[0].speaker_name == "Alice"
+    assert emitted[0].start_ms == 1000
+    assert emitted[0].seq == 0
+
+    // Flush remaining Utterance 2 on session_end
+    let tail = seg.flush_all()
+    assert tail.len() == 1
+    assert tail[0].start_ms == 2100
+    assert tail[0].seq == 1
+}
+
+test "segmenter: closes on explicit speaker_silence and trailing low-energy frames" {
+    let cfg = SegmenterConfig {}
+    let seg = UtteranceSegmenter.new("s2", cfg)
+    seg.set_speaker_name("u1", "Alice")
+    seg.set_speaker_name("u2", "Bob")
+
+    // Alice speaks 400 ms, then explicit speaker_silence arrives.
+    for i in 0..20u64 {
+        let _ = seg.push_pcm("u1", 500 + i * 20, speech_frame_20ms(2500))
+    }
+    let alice_utt = seg.on_speaker_silence("u1")
+    assert alice_utt.is_some()
+
+    // Bob speaks 400 ms, then 34 frames (680 ms >= 650 ms) of silence frames arrive.
+    let bob_emitted: Vec<Utterance> = []
+    for i in 0..20u64 {
+        let _ = seg.push_pcm("u2", 500 + i * 20, speech_frame_20ms(2500))
+    }
+    for i in 0..34u64 {
+        let u = seg.push_pcm("u2", 900 + i * 20, silence_frame_20ms())
+        for item in move u { bob_emitted.push(move item) }
+    }
+    assert bob_emitted.len() == 1
+    assert bob_emitted[0].speaker_name == "Bob"
+}
+
+test "segmenter: drops utterances shorter than min_utterance_ms or below min_rms" {
+    let cfg = SegmenterConfig {}
+    let seg = UtteranceSegmenter.new("s3", cfg)
+
+    // Too short: only 200 ms (< 300 ms)
+    for i in 0..10u64 {
+        let _ = seg.push_pcm("u1", i * 20, speech_frame_20ms(4000))
+    }
+    assert seg.on_speaker_silence("u1").is_none()
+
+    // Below energy floor: 600 ms of amplitude 50 (< 150)
+    for i in 0..30u64 {
+        let _ = seg.push_pcm("u2", i * 20, speech_frame_20ms(50))
+    }
+    assert seg.flush_all().is_empty()
+}
+
+test "segmenter: soft split after soft_split_ms on low-energy dip and hard cap at max_utterance_ms" {
+    // Use compact thresholds so unit test stays super fast while testing exact mechanics.
+    let cfg = SegmenterConfig {
+        silence_ms: 650
+        min_utterance_ms: 300
+        min_rms: 150
+        max_utterance_ms: 1000
+        soft_split_ms: 800
+    }
+    let seg = UtteranceSegmenter.new("s4", cfg)
+
+    // 40 speech frames = 800 ms, followed by 1 low-energy dip frame -> triggers soft split!
+    let soft_emitted: Vec<Utterance> = []
+    for i in 0..40u64 {
+        let u = seg.push_pcm("soft", i * 20, speech_frame_20ms(3000))
+        for item in move u { soft_emitted.push(move item) }
+    }
+    assert soft_emitted.is_empty()
+    let dip = seg.push_pcm("soft", 800, silence_frame_20ms())
+    assert dip.len() == 1
+
+    // Continuous high-energy speech for 50 frames = 1000 ms -> triggers hard cap!
+    let hard_emitted: Vec<Utterance> = []
+    for i in 0..50u64 {
+        let u = seg.push_pcm("hard", i * 20, speech_frame_20ms(3000))
+        for item in move u { hard_emitted.push(move item) }
+    }
+    assert hard_emitted.len() == 1
+    assert samples_duration_ms(hard_emitted[0].pcm_s16.len()) == 1000
+}

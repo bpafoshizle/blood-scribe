@@ -1,0 +1,237 @@
+namespace blood_scribe
+
+test "stt: parses verbose_json and filters hallucinated segments" {
+    let body = """
+{"text":"Keep this. Noise hallucination. Repeat loop.","segments":[{"text":" Keep this. ","no_speech_prob":0.05,"compression_ratio":1.2},{"text":"Noise hallucination.","no_speech_prob":0.75,"compression_ratio":1.1},{"text":"Repeat loop.","no_speech_prob":0.1,"compression_ratio":2.8}]}
+"""
+    let parsed = parse_stt_json(std.bytes.of_str(body), 3000)?
+    assert parsed == .Some("Keep this.")
+
+    // All segments filtered out -> returns .None
+    let all_bad = """
+{"text":"silence","segments":[{"text":"silence","no_speech_prob":0.85,"compression_ratio":1.0}]}
+"""
+    assert parse_stt_json(std.bytes.of_str(all_bad), 3000)? == .None
+}
+
+test "stt: falls back to plain text JSON when segments absent" {
+    let plain = "{\"text\":\"  Looks green across all five nodes.  \"}"
+    let parsed = parse_stt_json(std.bytes.of_str(plain), 2500)?
+    assert parsed == .Some("Looks green across all five nodes.")
+}
+
+test "stt: strips known Whisper phantom outros on short utterances only" {
+    let outro1 = "{\"text\":\"Thank you for watching.\"}"
+    let outro2 = "{\"text\":\"Thanks for watching!\"}"
+    let outro3 = "{\"text\":\"Subtitles by Amara.org\"}"
+    let outro4 = "{\"text\":\"MBC\"}"
+
+    // Utterances < 2000 ms are dropped.
+    assert parse_stt_json(std.bytes.of_str(outro1), 1500)? == .None
+    assert parse_stt_json(std.bytes.of_str(outro2), 800)? == .None
+    assert parse_stt_json(std.bytes.of_str(outro3), 1200)? == .None
+    assert parse_stt_json(std.bytes.of_str(outro4), 500)? == .None
+
+    // Utterance >= 2000 ms is kept (legitimate speech).
+    assert parse_stt_json(std.bytes.of_str(outro1), 2500)? == .Some("Thank you for watching.")
+}
+
+test "stt: MockStt layer produces deterministic attributed segment" {
+    provide { SttBackend.Mock } {
+        let utt = Utterance {
+            session_id: "s1"
+            speaker_id: "u1"
+            speaker_name: "Alice"
+            start_ms: 4000
+            end_ms: 4500
+            seq: 3
+            sample_rate: 16000
+            pcm_s16: Vec.filled<i16>(8000, 1000)
+        }
+        assert SttBackend.label() == "mock/deterministic"
+        let seg_opt = SttBackend.transcribe(utt)?
+        let .Some(seg) = seg_opt else { assert false; return }
+        assert seg.speaker_id == "u1"
+        assert seg.speaker_name == "Alice"
+        assert seg.start_ms == 4000
+        assert seg.end_ms == 4500
+        assert seg.text == "Utterance #3 from Alice (500ms)."
+    }
+}
+
+priv fn serve_one_http_response(
+    listener: std.os.Fd,
+    status_line: str,
+    json_body: str,
+) -> str needs { std.sys.Net } {
+    let conn_opt: Option<std.os.Fd> = try {
+        Option.Some(std.sys.Net.accept(listener)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(conn) = conn_opt else { return "" }
+    defer std.sys.Net.close_quiet(move conn)
+
+    let rx = std.bytes.Bytes.with_capacity(8192)
+    // Read until headers + multipart closing boundary arrive (or EOF).
+    let expected_total: u64 = 0
+    while true {
+        let n = try { std.sys.Net.recv(conn, mut rx)? } catch { std.sys.IoError { .. } => 0 }
+        if n == 0 {
+            break
+        }
+        let text = std.text.from_utf8_lossy(rx.view_of())
+        if expected_total == 0 {
+            if try { Option.Some(text.find("\r\n\r\n")?) } catch { NotFound { .. } => .None } is .Some(hdr_end) {
+                // Parse Content-Length if present.
+                let cl: u64 = 0
+                for line in text[0..hdr_end].lines() {
+                    if line.starts_with("Content-Length:") || line.starts_with("content-length:") {
+                        let val_str = line[15..line.len()].trim()
+                        cl = std.num.parse_u64(val_str) ?? 0
+                    }
+                }
+                expected_total = hdr_end + 4 + cl
+            }
+        }
+        if expected_total > 0 && rx.len() >= expected_total {
+            break
+        }
+    }
+
+    let body_bytes = std.bytes.of_str(json_body)
+    let resp = "HTTP/1.1 $status_line\r\nContent-Type: application/json\r\nContent-Length: ${body_bytes.len()}\r\nConnection: close\r\n\r\n$json_body"
+    let _ = try { std.sys.Net.send(conn, std.bytes.of_str(resp))?; true } catch { std.sys.IoError { .. } => false }
+    std.text.from_utf8_lossy(rx.view_of())
+}
+
+test "stt: OpenAiHttp libcurl shim sends multipart WAV and parses verbose_json" {
+    provide { std.sys.Host, std.tasks.PoolTasks, CurlLib } {
+        let listener = std.sys.Net.listen(
+            std.sys.SocketAddr.localhost(0),
+            std.sys.ListenOptions { reuse_addr: true },
+        )?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        let req_ch = std.sync.Channel.new<str>(1)
+        defer std.sync.Channel.release(move req_ch)
+
+        scope {
+            let srv = fork {
+                let body = """
+{"text":"Cluster healthy. Ghost.","segments":[{"text":"Cluster healthy.","no_speech_prob":0.02,"compression_ratio":1.1},{"text":"Ghost.","no_speech_prob":0.91,"compression_ratio":1.0}]}
+"""
+                let raw_req = serve_one_http_response(listener, "200 OK", body)
+                let _ = req_ch.send(raw_req)
+            }
+            defer std.tasks.Task.join_ok(move srv)
+
+            let cfg = SttConfig {
+                use_mock: false
+                backend_label: "http/whisper-large-v3-turbo"
+                language: "en"
+                primary: SttEndpoint {
+                    url: "http://127.0.0.1:$port/v1/audio/transcriptions"
+                    model: "whisper-large-v3-turbo"
+                    api_key: "test-key-123"
+                    connect_timeout_ms: 2000
+                    total_timeout_ms: 5000
+                }
+                fallback: .None
+            }
+            let utt = Utterance {
+                session_id: "http-s1"
+                speaker_id: "u1"
+                speaker_name: "Alice"
+                start_ms: 1000
+                end_ms: 1500
+                seq: 0
+                sample_rate: 16000
+                pcm_s16: Vec.filled<i16>(8000, 1200)
+            }
+
+            provide { SttBackend.Live(cfg) } {
+                let seg_opt = SttBackend.transcribe(utt)?
+                let .Some(seg) = seg_opt else { assert false; return }
+                assert seg.text == "Cluster healthy."
+                assert seg.speaker_name == "Alice"
+            }
+
+            let raw_req = req_ch.recv()?
+            assert raw_req.contains("POST /v1/audio/transcriptions")
+            assert raw_req.contains("Authorization: Bearer test-key-123")
+            assert raw_req.contains("filename=\"utterance.wav\"")
+            assert raw_req.contains("whisper-large-v3-turbo")
+            assert raw_req.contains("verbose_json")
+            assert raw_req.contains("RIFF")
+        }
+    }
+}
+
+test "stt: OpenAiHttp fails over from primary 503 to fallback 200" {
+    provide { std.sys.Host, std.tasks.PoolTasks, CurlLib } {
+        let primary_l = std.sys.Net.listen(
+            std.sys.SocketAddr.localhost(0),
+            std.sys.ListenOptions { reuse_addr: true },
+        )?
+        defer std.sys.Net.close_quiet(move primary_l)
+        let primary_port = std.sys.Net.local_port(primary_l)?
+
+        let fallback_l = std.sys.Net.listen(
+            std.sys.SocketAddr.localhost(0),
+            std.sys.ListenOptions { reuse_addr: true },
+        )?
+        defer std.sys.Net.close_quiet(move fallback_l)
+        let fallback_port = std.sys.Net.local_port(fallback_l)?
+
+        scope {
+            let t1 = fork {
+                let _ = serve_one_http_response(primary_l, "503 Service Unavailable", "{\"error\":\"overloaded\"}")
+            }
+            defer std.tasks.Task.join_ok(move t1)
+
+            let t2 = fork {
+                let _ = serve_one_http_response(fallback_l, "200 OK", "{\"text\":\"Recovered on fallback.\"}")
+            }
+            defer std.tasks.Task.join_ok(move t2)
+
+            let cfg = SttConfig {
+                use_mock: false
+                backend_label: "http/primary"
+                language: ""
+                primary: SttEndpoint {
+                    url: "http://127.0.0.1:$primary_port/v1/audio/transcriptions"
+                    model: "primary-model"
+                    api_key: ""
+                    connect_timeout_ms: 2000
+                    total_timeout_ms: 5000
+                }
+                fallback: .Some(SttEndpoint {
+                    url: "http://127.0.0.1:$fallback_port/v1/audio/transcriptions"
+                    model: "fallback-model"
+                    api_key: "fb-secret"
+                    connect_timeout_ms: 2000
+                    total_timeout_ms: 5000
+                })
+            }
+            let utt = Utterance {
+                session_id: "http-s2"
+                speaker_id: "u2"
+                speaker_name: "Bob"
+                start_ms: 2000
+                end_ms: 2500
+                seq: 1
+                sample_rate: 16000
+                pcm_s16: Vec.filled<i16>(8000, 1200)
+            }
+
+            provide { SttBackend.Live(cfg) } {
+                let seg_opt = SttBackend.transcribe(utt)?
+                let .Some(seg) = seg_opt else { assert false; return }
+                assert seg.text == "Recovered on fallback."
+                assert seg.speaker_name == "Bob"
+            }
+        }
+    }
+}

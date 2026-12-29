@@ -1,0 +1,162 @@
+namespace blood_scribe
+
+test "wire: round-trip all client and engine messages" {
+    let cases: Vec<WireMessage> = [
+        .SessionStart(SessionStart {
+            protocol_version: 1
+            auth_token: "secret-tok"
+            session_id: "sess-100"
+            source: "voice-room"
+            title: "general-voice"
+            codec: .Opus
+            sample_rate: 48000
+            channels: 2
+        }),
+        .SpeakerMeta(SpeakerMeta {
+            speaker_id: "123456789"
+            speaker_name: "Alice"
+        }),
+        .AudioFrame(AudioFrame {
+            timestamp_ms: 1735456512345
+            seq: 42
+            speaker_id: "123456789"
+            payload: [0xF8, 0xFF, 0xFE, 0x01, 0x02]
+        }),
+        .SpeakerSilence(SpeakerSilence {
+            speaker_id: "123456789"
+            timestamp_ms: 1735456513000
+        }),
+        .SessionEnd(SessionEnd {
+            session_id: "sess-100"
+            reason: "user_stop"
+        }),
+        .Ping(PingPong { ts_ms: 1735456512000 }),
+        .SessionAck(SessionAck { session_id: "sess-100" }),
+        .SegmentReady(SegmentReady {
+            speaker_id: "123456789"
+            speaker_name: "Alice"
+            start_ms: 4000
+            end_ms: 6200
+            text: "Hello world."
+        }),
+        .SessionResult(SessionResult {
+            session_id: "sess-100"
+            duration_ms: 1638000
+            utterance_count: 2
+            speakers: ["Alice", "Bob"]
+            stt_backend: "groq/whisper-large-v3-turbo"
+            markdown: "---\ntype: voice-transcript\n---\n"
+        }),
+        .Error(WireErrorPayload {
+            code: "unauthorized"
+            message: "bad token"
+            fatal: true
+        }),
+        .Pong(PingPong { ts_ms: 1735456512000 }),
+    ]
+
+    let stream = std.bytes.Bytes.new()
+    for msg in cases {
+        let encoded = encode_wire_message(msg)?
+        stream.push_bytes(encoded)
+    }
+
+    for expected in cases {
+        let raw_opt = try_decode_raw_frame(mut stream)?
+        let .Some(raw) = raw_opt else { assert false; return }
+        let decoded = decode_wire_message(raw)?
+        assert decoded == expected
+    }
+    assert stream.is_empty()
+}
+
+test "wire: binary audio_frame exact big-endian layout" {
+    let frame = AudioFrame {
+        timestamp_ms: 0x0102030405060708
+        seq: 0x11223344
+        speaker_id: "ab"
+        payload: [0xAA, 0xBB, 0xCC]
+    }
+    let encoded = encode_wire_message(.AudioFrame(frame))?
+    // frame_len = 1 (msg_type) + 8 (ts) + 4 (seq) + 2 (id_len) + 2 ("ab") + 3 (payload) = 20
+    assert encoded.len() == 24
+    assert encoded[0] == 0x00 && encoded[1] == 0x00 && encoded[2] == 0x00 && encoded[3] == 20
+    assert encoded[4] == MSG_AUDIO_FRAME
+    // timestamp_ms big-endian
+    assert encoded[5] == 0x01 && encoded[12] == 0x08
+    // seq big-endian
+    assert encoded[13] == 0x11 && encoded[16] == 0x44
+    // speaker_id_len big-endian == 2
+    assert encoded[17] == 0x00 && encoded[18] == 0x02
+    // speaker_id "ab"
+    assert encoded[19] == 97 && encoded[20] == 98
+    // raw codec bytes
+    assert encoded[21] == 0xAA && encoded[22] == 0xBB && encoded[23] == 0xCC
+}
+
+test "wire: session_start allows omitted auth_token" {
+    let raw_json = "{\"protocol_version\":1,\"session_id\":\"s1\",\"source\":\"capture\",\"title\":\"room\",\"codec\":\"pcm_s16le\",\"sample_rate\":16000,\"channels\":1}"
+    let frame = RawFrame {
+        msg_type: MSG_SESSION_START
+        payload: std.bytes.of_str(raw_json)
+    }
+    let msg = decode_wire_message(frame)?
+    match msg {
+        .SessionStart(s) => {
+            assert s.protocol_version == 1
+            assert s.auth_token == ""
+            assert s.session_id == "s1"
+            assert s.codec == .PcmS16Le
+            assert s.sample_rate == 16000
+            assert s.channels == 1
+        }
+        _ => assert false
+    }
+}
+
+test "wire: partial frame waits without consuming" {
+    let encoded = encode_wire_message(.Ping(PingPong { ts_ms: 99 }))?
+    let buf = std.bytes.Bytes.new()
+    buf.push_bytes(encoded[0..6])
+    let first = try_decode_raw_frame(mut buf)?
+    assert first.is_none()
+    assert buf.len() == 6
+
+    buf.push_bytes(encoded[6..encoded.len()])
+    let second = try_decode_raw_frame(mut buf)?
+    assert second.is_some()
+    assert buf.is_empty()
+}
+
+test "wire: rejects frame_len exceeding 16 MiB or zero" {
+    let too_big = std.bytes.Bytes.new()
+    too_big.push_u32_be(16777217)
+    too_big.push_byte(MSG_PING)
+    let big_res = try {
+        let _ = try_decode_raw_frame(mut too_big)?
+        false
+    } catch {
+        WireError.FrameTooLarge { len } => len == 16777217
+        WireError.InvalidFrame { .. }
+            | WireError.UnknownMessageType { .. }
+            | WireError.MalformedJson { .. }
+            | WireError.MissingField { .. }
+            | WireError.UnsupportedCodec { .. } => false
+    }
+    assert big_res
+
+    let zero_len = std.bytes.Bytes.new()
+    zero_len.push_u32_be(0)
+    let zero_res = try {
+        let _ = try_decode_raw_frame(mut zero_len)?
+        false
+    } catch {
+        WireError.InvalidFrame { .. } => true
+        WireError.FrameTooLarge { .. }
+            | WireError.UnknownMessageType { .. }
+            | WireError.MalformedJson { .. }
+            | WireError.MissingField { .. }
+            | WireError.UnsupportedCodec { .. } => false
+    }
+    assert zero_res
+}

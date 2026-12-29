@@ -1,0 +1,155 @@
+namespace blood_scribe
+
+/// Errors produced by the CodecDecoder seam.
+@derive(Copy, Eq, Show)
+pub enum CodecError {
+    Opus(OpusError)
+    InvalidConfig { sample_rate: u32, channels: u16 }
+}
+
+/// Stateless little-endian signed 16-bit PCM decoder normalizing to 16 kHz mono i16.
+@derive(Copy, Eq, Show)
+pub struct PcmS16LeDecoder {
+    pub sample_rate: u32
+    pub channels: u16
+}
+
+/// Creates a PcmS16LeDecoder validating basic parameters.
+pub fn PcmS16LeDecoder.new(sample_rate: u32, channels: u16) -> PcmS16LeDecoder fails { CodecError } {
+    if sample_rate == 0 || (channels != 1 && channels != 2) {
+        fail .InvalidConfig { sample_rate, channels }
+    }
+    PcmS16LeDecoder { sample_rate, channels }
+}
+
+/// Decodes raw little-endian s16 PCM bytes into normalized 16 kHz mono i16 samples.
+pub fn PcmS16LeDecoder.decode(d: PcmS16LeDecoder, raw: [u8]) -> Vec<i16> {
+    let total_samples = raw.len() / 2
+    if total_samples == 0 {
+        return []
+    }
+
+    // Step 1: Parse LE i16 and downmix to mono if stereo.
+    let mono: Vec<i16> = if d.channels == 2 {
+        let frames = total_samples / 2
+        let out: Vec<i16> = Vec.with_capacity(frames)
+        for i in 0..frames {
+            let off = i * 4
+            let l_u16 = raw[off].to_u16() | (raw[off + 1].to_u16() << 8)
+            let r_u16 = raw[off + 2].to_u16() | (raw[off + 3].to_u16() << 8)
+            let l = l_u16.to_i16().to_i32()
+            let r = r_u16.to_i16().to_i32()
+            out.push(((l + r) / 2).to_i16())
+        }
+        out
+    } else {
+        let out: Vec<i16> = Vec.with_capacity(total_samples)
+        for i in 0..total_samples {
+            let off = i * 2
+            let s_u16 = raw[off].to_u16() | (raw[off + 1].to_u16() << 8)
+            out.push(s_u16.to_i16())
+        }
+        out
+    }
+
+    // Step 2: Resample / decimate to 16000 Hz if needed.
+    if d.sample_rate == TARGET_SAMPLE_RATE {
+        return mono
+    }
+    if d.sample_rate == 48000 {
+        let out_len = mono.len() / 3
+        let out: Vec<i16> = Vec.with_capacity(out_len)
+        for i in 0..out_len {
+            let base = i * 3
+            let sum = mono[base].to_i32() + mono[base + 1].to_i32() + mono[base + 2].to_i32()
+            out.push((sum / 3).to_i16())
+        }
+        return out
+    }
+    if d.sample_rate == 32000 {
+        let out_len = mono.len() / 2
+        let out: Vec<i16> = Vec.with_capacity(out_len)
+        for i in 0..out_len {
+            let base = i * 2
+            let sum = mono[base].to_i32() + mono[base + 1].to_i32()
+            out.push((sum / 2).to_i16())
+        }
+        return out
+    }
+
+    // General linear resampling fallback for arbitrary sample rates.
+    let in_len = mono.len()
+    let out_len = (in_len * TARGET_SAMPLE_RATE.to_u64()) / d.sample_rate.to_u64()
+    let out: Vec<i16> = Vec.with_capacity(out_len)
+    for i in 0..out_len {
+        let src_idx = (i * d.sample_rate.to_u64()) / TARGET_SAMPLE_RATE.to_u64()
+        let clamped = std.num.min(src_idx, in_len - 1)
+        out.push(mono[clamped])
+    }
+    out
+}
+
+/// Multi-track CodecDecoder managing per-Speaker Track decoders for a Recording Session.
+pub struct SessionCodecDecoder {
+    pub codec: AudioCodec
+    priv opus_tracks: Map<str, OpusDecoder>
+    priv pcm: Option<PcmS16LeDecoder>
+}
+
+/// Initializes a SessionCodecDecoder matching the session's AudioCodec.
+pub fn SessionCodecDecoder.new(codec: AudioCodec, sample_rate: u32, channels: u16) -> SessionCodecDecoder fails { CodecError } {
+    match codec {
+        .Opus => SessionCodecDecoder {
+            codec: .Opus
+            opus_tracks: Map.new()
+            pcm: .None
+        }
+        .PcmS16Le => SessionCodecDecoder {
+            codec: .PcmS16Le
+            opus_tracks: Map.new()
+            pcm: .Some(PcmS16LeDecoder.new(sample_rate, channels)?)
+        }
+    }
+}
+
+/// Decodes one Audio Frame for `speaker_id` into normalized 16 kHz mono i16 PCM.
+pub fn SessionCodecDecoder.decode_track(
+    mut dec: SessionCodecDecoder,
+    speaker_id: str,
+    payload: [u8],
+) -> Vec<i16> needs { OpusLib } fails { CodecError } {
+    match dec.codec {
+        .Opus => {
+            let track_dec = match dec.opus_tracks.remove(speaker_id) {
+                .Some(existing) => existing
+                .None => try {
+                    OpusDecoder.new()?
+                } catch {
+                    e => fail .Opus(e)
+                }
+            }
+            let samples = try {
+                track_dec.decode_frame(payload)?
+            } catch {
+                e => {
+                    dec.opus_tracks.insert(speaker_id.clone(), move track_dec)
+                    fail .Opus(e)
+                }
+            }
+            dec.opus_tracks.insert(speaker_id.clone(), move track_dec)
+            samples
+        }
+        .PcmS16Le => match dec.pcm {
+            .Some(pcm_dec) => pcm_dec.decode(payload)
+            .None => []
+        }
+    }
+}
+
+/// Destroys all per-track native decoder handles cleanly.
+pub fn SessionCodecDecoder.close(move dec: SessionCodecDecoder) needs { OpusLib } {
+    for entry in move dec.opus_tracks.into_entries() {
+        let (_, d) = entry
+        d.destroy()
+    }
+}

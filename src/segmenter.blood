@@ -1,0 +1,217 @@
+namespace blood_scribe
+
+/// Computes integer Root-Mean-Square (RMS) energy of signed 16-bit PCM samples (0..=32768).
+pub fn pcm_rms(samples: [i16]) -> u64 {
+    if samples.len() == 0 {
+        return 0
+    }
+    let sum_sq: f64 = 0.0
+    for s in samples {
+        let v = s.to_i64().to_f64()
+        sum_sq += v * v
+    }
+    let mean_sq = sum_sq / samples.len().to_f64()
+    std.f64.sqrt(mean_sq).to_u64()
+}
+
+/// Computes duration in milliseconds for `sample_count` samples at 16 kHz.
+pub fn samples_duration_ms(sample_count: u64) -> u64 {
+    (sample_count * 1000) / TARGET_SAMPLE_RATE.to_u64()
+}
+
+priv struct SpeakerTrackBuffer {
+    speaker_id: str
+    start_ms: u64
+    end_ms: u64
+    trailing_silence_ms: u64
+    next_utterance_seq: u32
+    samples: Vec<i16>
+}
+
+/// Accumulates normalized 16 kHz mono PCM per Speaker Track and emits discrete Utterances.
+pub struct UtteranceSegmenter {
+    pub session_id: str
+    pub config: SegmenterConfig
+    priv speaker_names: Map<str, str>
+    priv tracks: Map<str, SpeakerTrackBuffer>
+    priv track_order: Vec<str>
+}
+
+/// Creates a new UtteranceSegmenter for a Recording Session.
+pub fn UtteranceSegmenter.new(session_id: str, config: SegmenterConfig) -> UtteranceSegmenter {
+    UtteranceSegmenter {
+        session_id: session_id.clone()
+        config
+        speaker_names: Map.new()
+        tracks: Map.new()
+        track_order: []
+    }
+}
+
+/// Registers or updates the display name for a Speaker Track.
+pub fn UtteranceSegmenter.set_speaker_name(mut seg: UtteranceSegmenter, speaker_id: str, speaker_name: str) {
+    seg.speaker_names.insert(speaker_id.clone(), speaker_name.clone())
+}
+
+/// Resolves a Speaker Track's display name, falling back to its speaker_id.
+pub fn UtteranceSegmenter.speaker_name_for(seg: UtteranceSegmenter, speaker_id: str) -> str {
+    seg.speaker_names.lookup(speaker_id) ?? speaker_id.clone()
+}
+
+priv fn finalize_track(
+    session_id: str,
+    speaker_name: str,
+    config: SegmenterConfig,
+    mut buf: SpeakerTrackBuffer,
+) -> Option<Utterance> {
+    if buf.samples.is_empty() {
+        buf.trailing_silence_ms = 0
+        return .None
+    }
+    let pcm = std.mem.take(mut buf.samples)
+    let start_ms = buf.start_ms
+    let end_ms = buf.end_ms
+    buf.trailing_silence_ms = 0
+
+    let dur_ms = samples_duration_ms(pcm.len())
+    if dur_ms < config.min_utterance_ms {
+        return .None
+    }
+    let rms = pcm_rms(pcm)
+    if rms < config.min_rms {
+        return .None
+    }
+
+    let seq = buf.next_utterance_seq
+    buf.next_utterance_seq += 1
+
+    .Some(Utterance {
+        session_id: session_id.clone()
+        speaker_id: buf.speaker_id.clone()
+        speaker_name: speaker_name.clone()
+        start_ms
+        end_ms
+        seq
+        sample_rate: TARGET_SAMPLE_RATE
+        pcm_s16: pcm
+    })
+}
+
+/// Pushes one decoded 16 kHz mono PCM frame for a Speaker Track.
+/// Returns 0, 1, or 2 completed Utterances (e.g., gap flush + max-duration flush).
+pub fn UtteranceSegmenter.push_pcm(
+    mut seg: UtteranceSegmenter,
+    speaker_id: str,
+    timestamp_ms: u64,
+    pcm: [i16],
+) -> Vec<Utterance> {
+    let emitted: Vec<Utterance> = []
+    if pcm.len() == 0 {
+        return emitted
+    }
+
+    let frame_dur_ms = samples_duration_ms(pcm.len())
+    let frame_rms = pcm_rms(pcm)
+    let is_speech = frame_rms >= seg.config.min_rms
+    let speaker_name = seg.speaker_name_for(speaker_id)
+
+    let buf = match seg.tracks.remove(speaker_id) {
+        .Some(existing) => existing
+        .None => {
+            seg.track_order.push(speaker_id.clone())
+            SpeakerTrackBuffer {
+                speaker_id: speaker_id.clone()
+                start_ms: timestamp_ms
+                end_ms: timestamp_ms
+                trailing_silence_ms: 0
+                next_utterance_seq: 0
+                samples: []
+            }
+        }
+    }
+
+    // Check timestamp gap against active buffer before appending the new frame.
+    if !buf.samples.is_empty() && timestamp_ms > buf.end_ms {
+        let gap_ms = timestamp_ms - buf.end_ms
+        if gap_ms >= seg.config.silence_ms {
+            if finalize_track(seg.session_id, speaker_name, seg.config, mut buf) is .Some(u) {
+                emitted.push(move u)
+            }
+        }
+    }
+
+    // If buffer is empty, skip leading silence frames so start_ms aligns with speech onset.
+    if buf.samples.is_empty() {
+        if !is_speech {
+            seg.tracks.insert(speaker_id.clone(), move buf)
+            return emitted
+        }
+        buf.start_ms = timestamp_ms
+        buf.end_ms = timestamp_ms + frame_dur_ms
+        buf.trailing_silence_ms = 0
+        for s in pcm {
+            buf.samples.push(s)
+        }
+    } else {
+        for s in pcm {
+            buf.samples.push(s)
+        }
+        let candidate_end = timestamp_ms + frame_dur_ms
+        let sequential_end = buf.end_ms + frame_dur_ms
+        buf.end_ms = std.num.max(candidate_end, sequential_end)
+        if is_speech {
+            buf.trailing_silence_ms = 0
+        } else {
+            buf.trailing_silence_ms += frame_dur_ms
+        }
+    }
+
+    let buf_dur_ms = samples_duration_ms(buf.samples.len())
+    let should_close_silence = buf.trailing_silence_ms >= seg.config.silence_ms
+    let should_soft_split = buf_dur_ms >= seg.config.soft_split_ms && !is_speech
+    let should_hard_split = buf_dur_ms >= seg.config.max_utterance_ms
+
+    if should_close_silence || should_soft_split || should_hard_split {
+        if finalize_track(seg.session_id, speaker_name, seg.config, mut buf) is .Some(u) {
+            emitted.push(move u)
+        }
+    }
+
+    seg.tracks.insert(speaker_id.clone(), move buf)
+    emitted
+}
+
+/// Handles an explicit `speaker_silence` event by finalizing the Speaker Track's open buffer.
+pub fn UtteranceSegmenter.on_speaker_silence(
+    mut seg: UtteranceSegmenter,
+    speaker_id: str,
+) -> Option<Utterance> {
+    let speaker_name = seg.speaker_name_for(speaker_id)
+    match seg.tracks.remove(speaker_id) {
+        .Some(buf) => {
+            let result = finalize_track(seg.session_id, speaker_name, seg.config, mut buf)
+            seg.tracks.insert(speaker_id.clone(), move buf)
+            result
+        }
+        .None => .None
+    }
+}
+
+/// Flushes all open Speaker Track buffers cleanly (called on `session_end`).
+pub fn UtteranceSegmenter.flush_all(mut seg: UtteranceSegmenter) -> Vec<Utterance> {
+    let emitted: Vec<Utterance> = []
+    let order = seg.track_order.clone()
+    for speaker_id in order {
+        let speaker_name = seg.speaker_name_for(speaker_id)
+        match seg.tracks.remove(speaker_id) {
+            .Some(buf) => {
+                if finalize_track(seg.session_id, speaker_name, seg.config, mut buf) is .Some(u) {
+                    emitted.push(move u)
+                }
+                seg.tracks.insert(speaker_id.clone(), move buf)
+            }
+            .None => {}
+        }
+    }
+    emitted
+}

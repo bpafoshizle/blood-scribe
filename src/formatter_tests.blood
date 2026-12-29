@@ -1,0 +1,129 @@
+namespace blood_scribe
+
+test "formatter: orders chronologically and merges same-speaker segments < 2000ms apart" {
+    let segs: Vec<TranscriptSegment> = [
+        // Out of order intentionally
+        TranscriptSegment {
+            speaker_id: "bob"
+            speaker_name: "Bob"
+            start_ms: 19000
+            end_ms: 21000
+            seq: 0
+            text: "Looks green across all five nodes."
+        },
+        TranscriptSegment {
+            speaker_id: "alice"
+            speaker_name: "Alice"
+            start_ms: 14000
+            end_ms: 15500
+            seq: 0
+            text: "Let's check the cluster status"
+        },
+        // Same speaker (Alice), gap = 16500 - 15500 = 1000ms (< 2000ms) -> merge!
+        TranscriptSegment {
+            speaker_id: "alice"
+            speaker_name: "Alice"
+            start_ms: 16500
+            end_ms: 18000
+            seq: 1
+            text: "before we start."
+        },
+        // Same speaker (Alice), AFTER Bob intervened -> must NOT merge!
+        TranscriptSegment {
+            speaker_id: "alice"
+            speaker_name: "Alice"
+            start_ms: 21500
+            end_ms: 23000
+            seq: 2
+            text: "Great, moving on."
+        },
+        // Same speaker (Alice), gap = 26000 - 23000 = 3000ms (>= 2000ms) -> must NOT merge!
+        TranscriptSegment {
+            speaker_id: "alice"
+            speaker_name: "Alice"
+            start_ms: 26000
+            end_ms: 27000
+            seq: 3
+            text: "One more thing."
+        },
+    ]
+
+    let merged = order_and_merge_segments(segs)
+    assert merged.len() == 4
+    assert merged[0].speaker_name == "Alice"
+    assert merged[0].text == "Let's check the cluster status before we start."
+    assert merged[0].start_ms == 14000
+    assert merged[0].end_ms == 18000
+    assert merged[1].speaker_name == "Bob"
+    assert merged[2].speaker_name == "Alice"
+    assert merged[2].text == "Great, moving on."
+    assert merged[3].speaker_name == "Alice"
+    assert merged[3].text == "One more thing."
+}
+
+test "formatter: renders Obsidian YAML frontmatter and [HH:MM:SS] lines" {
+    let start_ts = std.time.parse_rfc3339("2026-12-29T07:35:00Z")?
+    let end_ts = std.time.parse_rfc3339("2026-12-29T07:36:05Z")?
+    let meta = TranscriptMetadata {
+        session_id: "sess-42"
+        source: "voice-room"
+        title: "ops-standup"
+        started_at: start_ts
+        ended_at: end_ts
+        session_start_ms: 10000
+        duration_ms: 65000
+        stt_backend: "groq/whisper-large-v3-turbo"
+    }
+    let segs: Vec<TranscriptSegment> = [
+        TranscriptSegment {
+            speaker_id: "u1"
+            speaker_name: "Alice"
+            start_ms: 14000
+            end_ms: 16200
+            seq: 0
+            text: "Let's check the cluster status before we start."
+        },
+        TranscriptSegment {
+            speaker_id: "u2"
+            speaker_name: "Bob"
+            start_ms: 19000
+            end_ms: 21500
+            seq: 0
+            text: "Looks green across all five nodes."
+        },
+    ]
+
+    let artifact = format_markdown_artifact(meta, segs)
+    assert artifact.session_id == "sess-42"
+    assert artifact.duration_ms == 65000
+    assert artifact.utterance_count == 2
+    assert artifact.speakers == ["Alice", "Bob"]
+    assert artifact.markdown.contains("type: voice-transcript\n")
+    assert artifact.markdown.contains("session_id: \"sess-42\"\n")
+    assert artifact.markdown.contains("source: voice-room\n")
+    assert artifact.markdown.contains("channel: \"ops-standup\"\n")
+    assert artifact.markdown.contains("started_at: \"2026-12-29T07:35:00Z\"\n")
+    assert artifact.markdown.contains("ended_at: \"2026-12-29T07:36:05Z\"\n")
+    assert artifact.markdown.contains("duration_sec: 65\n")
+    assert artifact.markdown.contains("  - Alice\n  - Bob\n")
+    assert artifact.markdown.contains("stt_backend: \"groq/whisper-large-v3-turbo\"\n")
+    assert artifact.markdown.contains("# Voice Transcript \u{2014} ops-standup (2026-12-29)\n\n")
+    assert artifact.markdown.contains("**[00:00:04] Alice:** Let's check the cluster status before we start.\n")
+    assert artifact.markdown.contains("**[00:00:09] Bob:** Looks green across all five nodes.\n")
+}
+
+test "formatter: FileDirSink writes sanitized <session_id>.md" {
+    provide { std.sys.MemFs } {
+        let artifact = TranscriptArtifact {
+            session_id: "sess/2026:01"
+            duration_ms: 1000
+            utterance_count: 1
+            speakers: ["Alice"]
+            stt_backend: "mock/deterministic"
+            markdown: "# Hello\n"
+        }
+        let path = write_artifact_to_dir("/out/transcripts", artifact)?
+        assert path == "/out/transcripts/sess_2026_01.md"
+        assert std.sys.Fs.read_text(path)? == "# Hello\n"
+    }
+}

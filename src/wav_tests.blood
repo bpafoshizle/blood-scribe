@@ -1,0 +1,42 @@
+namespace blood_scribe
+
+test "wav: encodes valid 44-byte RIFF/WAVE PCM16 header and payload" {
+    let samples: Vec<i16> = [0, 1024, -1024, 32767]
+    let wav = encode_wav_pcm16(samples, 16000, 1)
+    assert wav.len() == 44 + 8
+
+    let r = std.bytes.Reader.new(wav)
+    // "RIFF"
+    assert wav[0] == 82 && wav[1] == 73 && wav[2] == 70 && wav[3] == 70
+    let _ = r.skip(4)
+    // chunk_size = 36 + 8 = 44
+    assert r.u32_le() == .Some(44)
+    // "WAVEfmt "
+    assert wav[8] == 87 && wav[9] == 65 && wav[10] == 86 && wav[11] == 69
+    assert wav[12] == 102 && wav[13] == 109 && wav[14] == 116 && wav[15] == 32
+    let _ = r.skip(8)
+    // fmt subchunk size = 16
+    assert r.u32_le() == .Some(16)
+    // audio_format = 1 (PCM)
+    assert r.u16_le() == .Some(1)
+    // channels = 1
+    assert r.u16_le() == .Some(1)
+    // sample_rate = 16000
+    assert r.u32_le() == .Some(16000)
+    // byte_rate = 32000
+    assert r.u32_le() == .Some(32000)
+    // block_align = 2
+    assert r.u16_le() == .Some(2)
+    // bits_per_sample = 16
+    assert r.u16_le() == .Some(16)
+    // "data"
+    assert wav[36] == 100 && wav[37] == 97 && wav[38] == 116 && wav[39] == 97
+    let _ = r.skip(4)
+    // data_size = 8
+    assert r.u32_le() == .Some(8)
+    // PCM samples LE
+    assert r.u16_le() == .Some(0)
+    assert r.u16_le() == .Some(1024)
+    assert r.u16_le() == .Some((-1024i16).to_u16())
+    assert r.u16_le() == .Some(32767)
+}

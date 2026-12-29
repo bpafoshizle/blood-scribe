@@ -1,0 +1,6 @@
+{
+  "affine": [
+    "blood_scribe.OpusDecoderHandle",
+    "blood_scribe.OpusEncoderHandle"
+  ]
+}
