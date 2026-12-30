@@ -50,11 +50,13 @@ priv const T_VO_06: u64 = 41400      // 41.40s..43.20s:TABLETOP CHAOS. red slap
 priv const T_CUT_3D: u64 = 43200     // 43.20s..51.20s:3D Tavern Celebration + Red-Robed Scribe + D20!
 priv const T_VO_THORIN: u64 = 47700
 priv const T_VO_LYRA: u64 = 47880
-priv const T_CUT_OUTRO: u64 = 51200  // 51.20s..57.50s:Mic-drop -> 3D Red-Robed Scribe Icon + BLOOD-SCRIBE!
+priv const T_CUT_OUTRO: u64 = 51200  // 51.20s..60.00s:Mic-drop -> PURE BLOOD slam -> 3D Scribe Emblem!
 priv const T_VO_08: u64 = 51300
-priv const T_LOGO: u64 = 55360
-priv const T_END: u64 = 57500
-priv const TOTAL_FRAMES: u64 = 3450
+priv const T_BLOOD_SLAM: u64 = 53760 // 53.76s:        Octave-dropped PURE BLOOD + crimson InkWater slam!
+priv const T_ON_PI4: u64 = 54630     // 54.63s:        "on a Pi 4." punch-in beneath BLOOD
+priv const T_LOGO: u64 = 55620       // 55.62s..60.00s:3D Blood-Scribe Emblem + bronze gong linger (4.38s)!
+priv const T_END: u64 = 60000
+priv const TOTAL_FRAMES: u64 = 3600
 
 priv fn fade_in(t: u64, at_ms: u64, dur_ms: u64) -> f32 {
     bloodshot.smoother(bloodshot.ramp(t, bloodshot.ms(at_ms), bloodshot.ms(dur_ms)))
@@ -121,6 +123,7 @@ pub struct ShowcaseRig {
     pub ft_bold: bloodshot.FaceTable
     pub ft_italic: bloodshot.FaceTable
     pub tb_mega: bloodshot.TypeBox
+    pub tb_blood_hero: bloodshot.TypeBox
     pub tb_big: bloodshot.TypeBox
     pub tb_med_serif: bloodshot.TypeBox
     pub tb_italic: bloodshot.TypeBox
@@ -1043,26 +1046,88 @@ priv fn draw_shot_outro(
     mut v: ui.View<bloodshot.PreviewMsg>,
 ) {
     let t = sample.t_ns
-    if t < bloodshot.ms(T_LOGO) {
+    if t < bloodshot.ms(T_BLOOD_SLAM) {
         let root_st = v.style(ui.Style { bg: .Some(VOID) })
         v.stack("s10a_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
             stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
             let a1 = fade_in(t, 51300, 120)
             let a2 = fade_in(t, 52660, 120)
-            let a3 = fade_in(t, 53820, 140)
-            draw_serif_center(r.ft_bold, mut v, mut stage, "o_1", "NO GPU.", 480.0, 138.0, r.tb_big, MUTED, 0.80, (1.0 - a1) * 14.0, a1)
+            draw_serif_center(r.ft_bold, mut v, mut stage, "o_1", "NO GPU.", 480.0, 210.0, r.tb_big, MUTED, 0.80, (1.0 - a1) * 14.0, a1)
             if a2 > 0.005 {
-                draw_serif_center(r.ft_bold, mut v, mut stage, "o_2", "NO MATRIX OPS.", 480.0, 260.0, r.tb_big, PAPER, 0.80, (1.0 - a2) * 14.0, a2)
-            }
-            if a3 > 0.005 {
-                draw_serif_center(r.ft_bold, mut v, mut stage, "o_3", "PURE BLOOD ON A PI 4.", 480.0, 386.0, r.tb_med_serif, BLOOD_GLOW, 0.84, (1.0 - a3) * 14.0, a3)
+                draw_serif_center(r.ft_bold, mut v, mut stage, "o_2", "NO MATRIX OPS.", 480.0, 326.0, r.tb_big, PAPER, 0.80, (1.0 - a2) * 14.0, a2)
             }
         }
         return
     }
 
-    // 3D Hero Red-Robed Scribe Icon Emblem above BLOOD-SCRIBE wordmark (frozen smoothly on hold!)
-    let hold_frame = if sample.frame < 3384 { stop_step_frame(sample.frame) } else { 3380 }
+    if t < bloodshot.ms(T_LOGO) {
+        // FULL-SCREEN BLOODY SLAM: blood-lang.org swirling crimson InkWater shockwave +
+        // colossal slammed "BLOOD" synced to the octave-dropped voice!
+        let t_s = bloodshot.secs(t)
+        let slam_u = bloodshot.ease_at(bloodshot.Ease.ExpoOut, bloodshot.ramp(t, bloodshot.ms(T_BLOOD_SLAM), bloodshot.ms(160)))
+        let slam_scale = 1.32 - 0.32 * slam_u
+        let a_slam = fade_in(t, T_BLOOD_SLAM, 75)
+        let a_pi4 = fade_in(t, T_ON_PI4, 130)
+
+        v.stack("s10a_blood", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.06
+                bloom_threshold: 0.62
+                bloom_radius_px: 34.0
+                bloom_intensity: 0.32
+                halation_intensity: 0.56
+                ca_px: 0.9
+                vignette: 0.24
+                grain: 0.014
+                ambient_rgb: ui.Color.srgb(42u8, 4u8, 6u8, 1.0)
+                ambient_strength: 0.92
+                ambient_radius: 0.92
+            })
+
+            // Swirling crimson blood-wine ink water backdrop with explosive impact pulse!
+            let water = bloodshot.gpu.InkWater.new()
+                .with_drop(480.0, 260.0)
+                .boosted(2.6, 2.9)
+                .stirred(0.90)
+                .with_pulse(0, bloodshot.gpu.InkPulse.fired(480.0, 260.0, 53.76, t_s, 1.55))
+                .with_pulse(1, bloodshot.gpu.InkPulse.fired(480.0, 260.0, 53.88, t_s, 1.15))
+            stage.ink_water(ui.Rect.new(0.0, 0.0, 960.0, 540.0), water, t_s)
+
+            // "PURE" kicker locked right above colossal BLOOD
+            draw_serif_center(r.ft_bold, mut v, mut stage, "ob_pure", "PURE", 480.0, 118.0, r.tb_med_serif, BLOOD_SOFT, 1.12, (1.0 - slam_u) * -14.0, a_slam)
+
+            // Colossal slammed "BLOOD" wordmark across center frame!
+            let adv = r.ft_bold.advance("BLOOD", r.tb_blood_hero.pt)
+            let bx = 480.0 - adv * 0.5
+            let by = 248.0 - r.tb_blood_hero.cap_mid_rel
+            stage.layer_begin(v, bloodshot.gpu.LayerTransform {
+                anchor_x: 480.0, anchor_y: 248.0
+                sx: 0.90 * slam_scale, sy: slam_scale
+                opacity: a_slam
+            })
+            r.ft_bold.draw_text(mut v, mut stage, "ob_hero", "BLOOD", bloodshot.TextSpec {
+                x: bx, y: by, size_pt: r.tb_blood_hero.pt, ink: BLOOD_GLOW, loose: 1.0
+            })
+            stage.layer_end(v)
+
+            // Glowing crimson blood-rule underneath
+            let rule_w = 460.0 * slam_u
+            if rule_w > 2.0 {
+                let _ = bloodshot.draw_panel(mut v, "ob_rule", ui.Rect.new(480.0 - rule_w * 0.5, 344.0, rule_w, 3.5), bloodshot.PanelSpec {
+                    fill: bloodshot.with_alpha(BLOOD_GLOW, a_slam)
+                })
+            }
+
+            // "ON A RASPBERRY PI 4." punches in right as the voice says "on a Pi 4."!
+            if a_pi4 > 0.005 {
+                draw_serif_center(r.ft_bold, mut v, mut stage, "ob_pi4", "ON A RASPBERRY PI 4.", 480.0, 412.0, r.tb_med_serif, PAPER, 0.86, (1.0 - a_pi4) * 14.0, a_pi4)
+            }
+        }
+        return
+    }
+
+    // 3D Hero Red-Robed Scribe Icon Emblem above BLOOD-SCRIBE wordmark (lingers cleanly to 60.00s!)
+    let hold_frame = if sample.frame < 3468 { stop_step_frame(sample.frame) } else { 3465 }
     let qt = bloodshot.frame_to_ns(hold_frame, 60u32)
     let local_s = bloodshot.secs(std.u64.saturating_sub(qt, bloodshot.ms(T_LOGO)))
 
@@ -1150,13 +1215,48 @@ priv fn build_music(dur_ns: u64) -> audio.Buffer {
     sc.space(1.2, 16.0, 0.45, 0.50)
     // Bars 2..6 (opening), DROP BEAT DEAD on Bar 7 (11.6..14.5s SIGILL crash!), SLAM BACK IN Bar 8..26!
     sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 2u32, 6u32, "x...x...x...x...", "7...5...7...5...")
-    sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 8u32, 26u32, "x...x...x...x...", "7...5...7...5...")
+    sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 8u32, 25u32, "x...x...x...x...", "7...5...7...5...")
     sc.drums(audio.Rack.braun_kit(), .ClosedHat, 8u32, 22u32, "..x...x...x...x.", "4...3...5...3...")
     sc.drums(audio.Rack.braun_kit(), .Rim, 10u32, 21u32, "....x.......x...", "....5.......6...")
     sc.pluck(audio.Rack.glass_fm_pluck().warm(0.75), 2u32, 6u32, "1...3...5...4...", "5...4...5...4...", 4)
-    sc.pluck(audio.Rack.glass_fm_pluck().warm(0.75), 8u32, 26u32, "1...3...5...4...", "5...4...5...4...", 4)
-    sc.tail_fade(bloodshot.ms(54800))
+    sc.pluck(audio.Rack.glass_fm_pluck().warm(0.75), 8u32, 25u32, "1...3...5...4...", "5...4...5...4...", 4)
+    // Drop groove dead before the octave-dropped PURE BLOOD slam at 53.76s!
+    sc.tail_fade(bloodshot.ms(53350))
     sc.bounce_raw(audio.KitBank.empty())
+}
+
+priv fn build_finale_stings(dur_ns: u64) -> audio.Buffer {
+    let ens = bloodshot.Ensemble.new(dur_ns)
+    // 1. PURE BLOOD octave-drop sub-drum + dark D2 BraamHorn impact (53.76s)
+    ens.drum(53.76, 48.0, 1.35, -3.5)
+    ens.brass(bloodshot.Swell {
+        start_s: 53.74, crest_s: 53.96, end_s: 54.82, hz: 73.42, level_db: -11.5
+    }, 7.0, 0.55)
+    // 2. BLOOD-SCRIBE Emblem ceremonial reveal: low drum + bowed bronze gong + warm D-fifth brass (55.62s)
+    ens.drum(55.62, 52.0, 1.80, -3.5)
+    ens.bronze(bloodshot.Swell {
+        start_s: 55.60, crest_s: 55.82, end_s: 58.35, hz: 146.83, level_db: -10.5
+    })
+    ens.brass(bloodshot.Swell {
+        start_s: 55.62, crest_s: 56.12, end_s: 58.20, hz: 146.83, level_db: -15.5
+    }, 7.0, 0.22)
+    let tr = ens.hall(0.95, -13.5)
+    // Guarantee ultra-clean decay into pure silence across 58.8..59.4s so 59.4..60.0s is <-90 dBFS!
+    let sr = 48000u64
+    let f_start = 58800u64 * sr / 1000u64
+    let f_end = 59400u64 * sr / 1000u64
+    let total = tr.samples.len() / 2
+    for fi in f_start..total {
+        let g: f32 = if fi >= f_end {
+            0.0
+        } else {
+            let u = (fi - f_start).to_f32() / (f_end - f_start).to_f32()
+            0.5 * (1.0 + std.f32.cos(u * std.f32.PI))
+        }
+        tr.samples[fi * 2] = tr.samples[fi * 2] * g
+        tr.samples[fi * 2 + 1] = tr.samples[fi * 2 + 1] * g
+    }
+    audio.Buffer { sample_rate: tr.sample_rate, samples: move tr.samples }
 }
 
 priv fn load_vo(name: str) -> audio.Buffer needs { std.sys.Fs } fails { bloodshot.Error } {
@@ -1183,7 +1283,7 @@ priv fn build_audio_and_envelopes(
     let v06  = load_vo("vo_06")?
     let v_th = load_vo("vo_07_thorin")?
     let v_ly = load_vo("vo_07_lyra")?
-    let v08  = load_vo("vo_08")?
+    let v08  = load_vo("vo_08_blood")?
 
     accumulate_env(mut env_main, v01a, T_VO_01A)
     accumulate_env(mut env_main, v01b, T_VO_01B)
@@ -1209,7 +1309,9 @@ priv fn build_audio_and_envelopes(
             let dur = bloodshot.ms(T_END)
             let mix = bloodshot.MixGraph.new(dur, 48000u32)
             let music = build_music(dur)
+            let stings = build_finale_stings(dur)
             mix.add_music(music, 0, 0, dur, -13.5)
+            mix.add_music(stings, 0, 0, dur, 0.0)
 
             mix.add_voice(v01a, bloodshot.ms(T_VO_01A), 0, bloodshot.ms(6000), 0.5)
             mix.add_voice(v01b, bloodshot.ms(T_VO_01B), 0, bloodshot.ms(4000), 0.5)
@@ -1244,8 +1346,9 @@ priv fn build_audio_and_envelopes(
             mix.foley.strike(bloodshot.ms(T_CUT_3D + 1150), audio.sfx.ModalMaterial.Wood, 340.0, 62.0, 0.80, -0.35, 0.26)
             mix.foley.strike(bloodshot.ms(T_CUT_3D + 1156), audio.sfx.ModalMaterial.Metal, 1180.0, 22.0, 0.65, -0.35, 0.13)
             mix.foley.verify_chime(bloodshot.ms(49800), .Hero)
+            mix.foley.proof_stamp(bloodshot.ms(T_BLOOD_SLAM), .Hero)
             mix.foley.proof_stamp(bloodshot.ms(T_LOGO), .Hero)
-            mix.foley.verify_chime(bloodshot.ms(T_LOGO), .Accent)
+            mix.foley.verify_chime(bloodshot.ms(T_LOGO + 120), .Accent)
 
             let bounced = mix.bounce_report()
             bloodshot.write_wav_i16(out_wav, bounced.buffer)?
@@ -1281,6 +1384,7 @@ priv fn build_scene(wav_path: Option<str>) -> bloodshot.Scene<ShowcaseRig>
         ft_bold: move ft_bold
         ft_italic: move ft_italic
         tb_mega: bloodshot.TypeBox.measure(102.0, FONT_SERIF_BOLD)
+        tb_blood_hero: bloodshot.TypeBox.measure(164.0, FONT_SERIF_BOLD)
         tb_big: bloodshot.TypeBox.measure(82.0, FONT_SERIF_BOLD)
         tb_med_serif: bloodshot.TypeBox.measure(44.0, FONT_SERIF_BOLD)
         tb_italic: bloodshot.TypeBox.measure(36.0, FONT_SERIF_ITALIC)
@@ -1352,10 +1456,11 @@ priv fn build_scene(wav_path: Option<str>) -> bloodshot.Scene<ShowcaseRig>
             bloodshot.ms(T_VO_06)
             bloodshot.ms(T_CUT_3D)
             bloodshot.ms(T_CUT_OUTRO)
+            bloodshot.ms(T_BLOOD_SLAM)
             bloodshot.ms(T_LOGO)
         ]
         holds: [
-            bloodshot.Span { start_ns: bloodshot.ms(56300), end_ns: bloodshot.ms(T_END) }
+            bloodshot.Span { start_ns: bloodshot.ms(57800), end_ns: bloodshot.ms(T_END) }
         ]
     }
 }

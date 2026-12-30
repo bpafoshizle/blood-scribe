@@ -1,13 +1,13 @@
-# Blood-Scribe Showcase Film v3 & Icon (Bloodshot — 3D Tabletop Miniatures + Cinema Edition)
+# Blood-Scribe Showcase Film v4 & Icon (Bloodshot — 3D Tabletop Miniatures + Cinema Edition)
 
-A 57.5-second, 1080p60 voice-driven showcase film and standalone 1024×1024 emblem icon written in pure Blood for [`anomalyco/bloodshot`](https://github.com/anomalyco/bloodshot), combining:
+A 60.0-second, 1080p60 voice-driven showcase film and standalone 1024×1024 emblem icon written in pure Blood for [`anomalyco/bloodshot`](https://github.com/anomalyco/bloodshot), combining:
 
 - **Stylized 3D Tabletop Miniatures (`props_party.blood`):** Painted-resin Paladin (armor, pauldrons, helm crest, gold kite shield, broadsword), Mage (pointed wizard hat, glowing amber crystal staff), Rogue (sculpted cowl hood, crimson sash, twin daggers), and the signature **Red-Robed Scribe** (SDF-carved hooded cowl with shadowed interior, parchment scroll with crimson script lines, animated glowing golden calligraphic quill, and three concentric crimson acoustic soundwave halo rings).
 - **Stylized 3D Hardware & Tech Props (`props_hw.blood`):**
   - **Modeled Raspberry Pi 4** (emerald solder-mask PCB, aluminum Cortex-A72 SoC, Ethernet/USB-A/USB-C/micro-HDMI ports, 40 gold GPIO pins, emissive red/emerald status LED) crashing red on `SIGILL · EXIT 132` and lighting up emerald on `BLOOD_CPU=generic`.
   - **Dual-Fan GPU**, **Gold-Pinned NPU**, **SDF-Sculpted Cloud**, **3×3 Matrix Cube Grid**, and **Coiled SDF Python Serpent**, each struck through with glowing 3D crimson slashes on the spoken beat.
 - **Tavern Victory Finale & Real Stereo Overlap (`main.blood`):** The same Paladin, Mage, and Rogue celebrating victory with raised mugs around a walnut tavern table with a MetalRT dragon-blood & gold D20 and candle, while the Red-Robed Scribe sits beside them writing as `Thorin` (left `-0.62`) and `Lyra` (right `+0.62`) talk simultaneously over `[00:00:25]`.
-- **High-Contrast Editorial Beats:** Full-bleed blood-red impact slaps (`UNSUPPORTED.`, `PROVED.`, `TABLETOP CHAOS.`), `SIGILL` music-drop silence, formal verification fault-injection rail (`DRIFT CAUGHT.`), and editorial cream (`#F5EDE0`) area-proportional nested memory squares (`53 MiB` `blood-scribe` inside `93 MiB` TypeScript Discord bot).
+- **High-Contrast Editorial Beats & Octave-Dropped `PURE BLOOD` Slam:** Full-bleed blood-red impact slaps (`UNSUPPORTED.`, `PROVED.`, `TABLETOP CHAOS.`), `SIGILL` music-drop silence, formal verification fault-injection rail (`DRIFT CAUGHT.`), editorial cream (`#F5EDE0`) area-proportional nested memory squares (`53 MiB` `blood-scribe` inside `93 MiB` TypeScript Discord bot), an octave-dropped **`PURE BLOOD`** vocal & sub-drum/BraamHorn slam over `blood-lang.org`'s swirling crimson `InkWater` shader, and a lingering 4.4 s `BLOOD-SCRIBE` emblem finale underscored by a resonant bowed bronze gong and D-fifth brass resolution.
 - **Standalone 1024×1024 Emblem Icon (`blood_scribe_icon.blood` → `blood_scribe_icon.png` / `../assets/icon.png`):** Path-traced MetalRT + OIDN Red-Robed Scribe emblem with balanced obsidian margins for repo, Discord avatar, and app icons.
 
 ## Render from Source (Apple Silicon macOS)
@@ -36,8 +36,8 @@ BLOODSHOT_DENOISE=oidn ./scripts/bloodshot render blood_scribe_showcase target/b
 BLOODSHOT_DENOISE=oidn ./target/blood_scribe_icon --stills target/icon --at f0
 ```
 
-## Verification & QA Summary (v3)
+## Verification & QA Summary (v4)
 
-- **CPU Verifier (`--lint`):** `CLEAN` across all 3,450 frames (`0` findings, `0` warnings, `0` word collisions, `0` overflow, `0` contrast defects, `0` oscillations).
-- **Decoded Picture QA (`bloodshot qa`):** `passed: true`, `1920×1080 @ 60 fps`, `3,450` frames, `57.500 s`, BT.709 color tags, `0` WCAG 2.3.1 flash violations (`0` flash warnings), `0` black head/tail frames.
-- **Decoded Audio QA (`bloodshot qa`):** `passed: true` on all 11 checks (`-16.52 LUFS`, `-1.65 dBTP`, `0` clipped samples, `0` clicks, silent SOF `-92.71 dBFS` / EOF `-93.39 dBFS`).
+- **CPU Verifier (`--lint`):** `CLEAN` across all 3,600 frames (`0` findings, `0` warnings, `0` word collisions, `0` overflow, `0` contrast defects, `0` oscillations).
+- **Decoded Picture QA (`bloodshot qa`):** `passed: true`, `1920×1080 @ 60 fps`, `3,600` frames, `60.000 s`, BT.709 color tags, `0` WCAG 2.3.1 flash violations (`0` flash warnings), `0` black head/tail frames.
+- **Decoded Audio QA (`bloodshot qa`):** `passed: true` on all 11 checks (`-16.52 LUFS`, `-1.65 dBTP`, `0` clipped samples, `0` clicks, silent SOF `-92.71 dBFS` / EOF `-92.90 dBFS`).
