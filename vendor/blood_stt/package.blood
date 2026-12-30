@@ -1,0 +1,23 @@
+// Vendored Apache-2.0 library subset of https://github.com/forktheseguys/blood-stt
+// Upstream commit: 5ec10d1fa468c3d8ed7a0d167f78306585afb8a1
+// See LICENSE, NOTICE, and THIRD-PARTY.md in this directory.
+Package {
+    name: "blood_stt"
+    version: "0.1.0"
+    src: "ears"
+    ffi: Ffi {
+        symbols: [
+            "MTLCreateSystemDefaultDevice",
+            "objc_getClass",
+            "sel_registerName",
+            "objc_autoreleasePoolPush",
+            "objc_autoreleasePoolPop",
+            "objc_msgSend",
+            "memcpy",
+            "open",
+            "close",
+            "mmap",
+            "munmap",
+        ]
+    }
+}

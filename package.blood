@@ -1,8 +1,8 @@
 Package {
     name: "blood_scribe"
     version: "0.1.0"
-    toolchain: "0.0.26"
     entry: "blood_scribe.main"
+    deps: [Dep { name: "blood_stt", allow_ffi: true }]
     ffi: Ffi {
         symbols: [
             "opus_decoder_create",

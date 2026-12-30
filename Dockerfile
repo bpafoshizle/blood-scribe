@@ -43,15 +43,16 @@ ENV BLOOD_CC="clang"
 ENV BLOOD_CPU="generic"
 
 WORKDIR /src
-COPY package.blood package.lock blood-lint.json ./
+COPY workspace.blood package.blood package.lock blood-lint.json ./
+COPY vendor ./vendor
 COPY csrc ./csrc
 COPY src ./src
 
 RUN mkdir -p /out \
     && blood pkg fetch \
     && blood check --all-errors \
-    && blood lint \
-    && blood build --release --symbols -o /tmp/blood-scribe.sym
+    && blood lint src/ \
+    && blood build blood_scribe.main --release --symbols -o /tmp/blood-scribe.sym
 
 # Verify arm64 binary contains zero Armv8.2 dotprod instructions anywhere and zero
 # unguarded Armv8.1 LSE atomic instructions outside libgcc's runtime-dispatched

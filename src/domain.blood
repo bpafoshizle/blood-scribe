@@ -123,10 +123,15 @@ pub struct SttEndpoint {
     pub total_timeout_ms: u64 = 30000
 }
 
-/// STT backend configuration supporting mock mode or primary + optional fallback HTTP endpoints.
+/// STT backend configuration supporting mock mode, in-process pure-Blood blood-stt,
+/// or primary + optional fallback OpenAI-compatible HTTP endpoints.
 @derive(Eq, Show)
 pub struct SttConfig {
     pub use_mock: bool = false
+    pub use_blood_stt: bool = false
+    pub blood_stt_model_path: str = ""
+    pub blood_stt_vad_path: str = ""
+    pub blood_stt_threads: u64 = 4
     pub backend_label: str = "groq/whisper-large-v3-turbo"
     pub language: str = ""
     pub primary: SttEndpoint
@@ -212,7 +217,13 @@ pub fn EngineConfig.from_env() -> EngineConfig needs { std.sys.Env } {
 
     let backend_env = env_str("STT_BACKEND", "openai")
     let use_mock = backend_env == "mock"
-    let language = env_str("STT_LANGUAGE", "")
+    let use_blood_stt = backend_env == "blood_stt" || backend_env == "blood-stt"
+    let blood_stt_model_path = env_str("BLOOD_STT_MODEL", "")
+    let blood_stt_vad_path = env_str("BLOOD_STT_VAD", "")
+    let blood_stt_threads_raw = env_u64("BLOOD_STT_THREADS", 4)
+    let blood_stt_threads = if blood_stt_threads_raw == 0 { 1 } else { blood_stt_threads_raw }
+    let default_lang = if use_blood_stt { "en" } else { "" }
+    let language = env_str("BLOOD_STT_LANGUAGE", env_str("STT_LANGUAGE", default_lang))
 
     let groq_key = env_str("GROQ_API_KEY", "")
     let generic_key = env_str("STT_API_KEY", groq_key)
@@ -255,6 +266,8 @@ pub fn EngineConfig.from_env() -> EngineConfig needs { std.sys.Env } {
 
     let default_label = if use_mock {
         "mock/deterministic"
+    } else if use_blood_stt {
+        derive_blood_stt_label(blood_stt_model_path)
     } else {
         derive_stt_label(primary_url, primary_model)
     }
@@ -262,6 +275,10 @@ pub fn EngineConfig.from_env() -> EngineConfig needs { std.sys.Env } {
 
     let stt = SttConfig {
         use_mock
+        use_blood_stt
+        blood_stt_model_path
+        blood_stt_vad_path
+        blood_stt_threads
         backend_label
         language
         primary

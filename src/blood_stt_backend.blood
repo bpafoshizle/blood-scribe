@@ -1,0 +1,106 @@
+namespace blood_scribe
+
+// Pure-Blood in-process STT backend backed by vendored `blood_stt` (`ears.any`).
+// Supports TinyASR (.tzf/.tzf.gz), Cohere Transcribe 2 Nano (.gguf), Parakeet v2/v3/Ultra (.gguf),
+// Whisper (.gguf/.bin), and Canary (.gguf) directly from decoded 16 kHz mono i16 PCM with zero
+// WAV encoding, zero HTTP, zero Python, and zero C++ ML runtime.
+
+/// Converts 16-bit signed PCM samples into normalized [-1.0, 1.0] f32 samples expected by `ears.any`.
+pub fn pcm_i16_to_f32(samples: [i16]) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(samples.len())
+    for s in samples {
+        out.push(s.to_i64().to_f32() / 32768.0)
+    }
+    out
+}
+
+/// Loads a `blood_stt` model + Silero VAD file from disk once at startup.
+pub fn load_blood_stt_model(
+    model_path: str,
+    vad_path: str,
+) -> ears.any.Model needs { ears.card.Cards, std.sys.Fs, std.tasks.Tasks } fails { SttError } {
+    if model_path.is_empty() {
+        fail .InvalidArgument { reason: "BLOOD_STT_MODEL is required when STT_BACKEND=blood_stt" }
+    }
+    if vad_path.is_empty() {
+        fail .InvalidArgument { reason: "BLOOD_STT_VAD is required when STT_BACKEND=blood_stt" }
+    }
+    let vad_bytes = try {
+        ears.voice.read(vad_path)?
+    } catch {
+        ears.tensors.Wrong { why } => fail .BadResponse { reason: "failed to read BLOOD_STT_VAD '$vad_path': $why" }
+    }
+    try {
+        ears.any.open(model_path, vad_bytes)?
+    } catch {
+        ears.tensors.Wrong { why } => fail .BadResponse { reason: "failed to open BLOOD_STT_MODEL '$model_path': $why" }
+    }
+}
+
+/// Derives a clean stt_backend label for YAML frontmatter from the model filename.
+pub fn derive_blood_stt_label(model_path: str) -> str {
+    let slash_idx = model_path.len()
+    let raw = std.bytes.of_str(model_path)
+    let base_start: u64 = 0
+    for i in 0..raw.len() {
+        if raw[i] == 47 {
+            base_start = i + 1
+        }
+    }
+    let name = try {
+        std.text.from_utf8_slice(raw[base_start..slash_idx])?
+    } catch {
+        std.Malformed { .. } => model_path.clone()
+    }
+    if name.is_empty() {
+        "blood-stt/local"
+    } else {
+        "blood-stt/$name"
+    }
+}
+
+/// In-process pure-Blood SttBackend layer wrapping a single loaded `ears.any.Model` in a Mutex.
+/// Each utterance runs across `ears.par.Few(N)` CPU threads while audio ingest stays non-blocking.
+pub layer SttBackend.BloodStt(
+    model: std.sync.Mutex<ears.any.Model>,
+    language: str,
+    backend_label: str,
+    threads: u64,
+): SttBackend needs { ears.card.Cards, std.tasks.Tasks } {
+    fn transcribe(utterance: Utterance) -> Option<TranscriptSegment> fails { SttError } {
+        if utterance.pcm_s16.is_empty() {
+            return .None
+        }
+        let samples_f32 = pcm_i16_to_f32(utterance.pcm_s16)
+        let dur_ms = samples_duration_ms(utterance.pcm_s16.len())
+        let res: Result<str, SttError> = model.with { mut m =>
+            provide { ears.par.Few(threads) } {
+                try {
+                    Result.Ok(m.words(samples_f32, language)?)
+                } catch {
+                    ears.tensors.Wrong { why } => Result.Err(SttError.BadResponse { reason: "blood-stt inference error: $why" })
+                }
+            }
+        }
+        let raw_text = match res {
+            .Ok(t) => t
+            .Err(e) => fail e
+        }
+        let cleaned = raw_text.trim()
+        if cleaned.is_empty() || is_phantom_outro(cleaned, dur_ms) {
+            return .None
+        }
+        .Some(TranscriptSegment {
+            speaker_id: utterance.speaker_id.clone()
+            speaker_name: utterance.speaker_name.clone()
+            start_ms: utterance.start_ms
+            end_ms: utterance.end_ms
+            seq: utterance.seq
+            text: cleaned
+        })
+    }
+
+    fn label() -> str {
+        backend_label.clone()
+    }
+}

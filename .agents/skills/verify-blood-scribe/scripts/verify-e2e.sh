@@ -33,9 +33,9 @@ mkdir -p "$OUT_DIR"
 echo "[verify] 1/4 Doctor & build release binary"
 blood --version
 blood check --all-errors
-blood lint
+blood lint src/
 blood test
-blood build --release -o "$ROOT/blood-scribe"
+blood build blood_scribe.main --release -o "$ROOT/blood-scribe"
 
 echo "[verify] 2/4 Drive CLI gen-fixture + replay (opus & pcm_s16le)"
 "$ROOT/blood-scribe" gen-fixture "$TMP_DIR/sample.opusfix" --codec opus

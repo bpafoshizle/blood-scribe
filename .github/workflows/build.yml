@@ -49,7 +49,7 @@ jobs:
           blood --version
           blood pkg fetch
           blood check --all-errors
-          blood lint
+          blood lint src/
           blood test --show-output
 
   docker:

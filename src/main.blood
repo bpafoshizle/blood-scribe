@@ -19,7 +19,11 @@ Environment:
   BLOOD_SCRIBE_MIN_UTTERANCE_MS   Minimum utterance duration in ms (default: 300)
   BLOOD_SCRIBE_MIN_RMS            Minimum PCM RMS energy floor (default: 150)
   BLOOD_SCRIBE_MAX_UTTERANCE_MS   Maximum utterance duration in ms (default: 25000)
-  STT_BACKEND                     'openai' (default) or 'mock'
+  STT_BACKEND                     'openai' (default), 'blood_stt', or 'mock'
+  BLOOD_STT_MODEL                 Model path for STT_BACKEND=blood_stt (.tzf.gz/.gguf/.bin)
+  BLOOD_STT_VAD                   Silero VAD path for STT_BACKEND=blood_stt (.onnx.gz/.onnx)
+  BLOOD_STT_LANGUAGE              Language code for blood_stt (default: en)
+  BLOOD_STT_THREADS               Internal CPU threads for blood_stt (default: 4)
   STT_PRIMARY_URL / STT_API_URL   Primary OpenAI-compatible transcription endpoint
   STT_PRIMARY_MODEL / STT_MODEL   Primary model name (default: whisper-large-v3-turbo)
   STT_PRIMARY_API_KEY / GROQ_API_KEY  API key (optional for local LAN servers)
@@ -30,6 +34,110 @@ Environment:
         true
     } catch {
         std.sys.IoError { .. } => false
+    }
+}
+
+priv fn run_serve_loop(config: EngineConfig) -> u8 needs {
+    std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Signals, OpusLib, SttBackend, std.tasks.Tasks
+} {
+    let watcher_ch = std.sync.Channel.new<std.sys.SignalWatcher>(1)
+    let has_watcher = try {
+        let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
+        match watcher_ch.send(move w) {
+            .Ok(()) => true
+            .Err(std.sync.SendError.Closed { item }) | .Err(std.sync.SendError.Full { item }) => {
+                let _ = try { std.sys.SignalWatcher.close(move item)?; true } catch { std.sys.IoError { .. } => false }
+                false
+            }
+        }
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+
+    let rc: u8 = 0
+    scope {
+        let token = std.tasks.scope_token()
+        if !has_watcher {
+            std.sync.Channel.close(watcher_ch)
+        }
+        let sig_task = fork {
+            let w_opt: Option<std.sys.SignalWatcher> = try {
+                Option.Some(watcher_ch.recv()?)
+            } catch {
+                std.sync.ChannelClosed { .. } => .None
+            }
+            match move w_opt {
+                .Some(watcher) => {
+                    while !token.is_cancelled() {
+                        let sig_opt: Option<std.sys.Signal> = try {
+                            std.sys.Signals.wait(watcher, .Some(250000000))?
+                        } catch {
+                            std.sys.IoError { .. } => .None
+                        }
+                        if sig_opt.is_some() {
+                            std.sys.Stdio.eprintln("blood-scribe: shutdown signal received, stopping...")
+                            token.cancel()
+                            break
+                        }
+                    }
+                    let _ = try {
+                        std.sys.SignalWatcher.close(move watcher)?
+                        true
+                    } catch {
+                        std.sys.IoError { .. } => false
+                    }
+                }
+                .None => {}
+            }
+        }
+
+        let serve_res = try {
+            run_tcp_server(config, 0)?
+            0u8
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("blood-scribe: server error: $err")
+                1u8
+            }
+        }
+        rc = serve_res
+        token.cancel()
+        std.sync.Channel.close(watcher_ch)
+        std.tasks.Task.join_ok(move sig_task)
+    }
+    std.sync.Channel.close_drain(move watcher_ch) { move w =>
+        let _ = try { std.sys.SignalWatcher.close(move w)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    rc
+}
+
+priv fn serve_with_blood_stt(
+    model_mutex: std.sync.Mutex<ears.any.Model>,
+    language: str,
+    label: str,
+    threads: u64,
+    config: EngineConfig,
+) -> u8 needs {
+    std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Signals, OpusLib, ears.card.Cards, std.tasks.Tasks
+} {
+    provide { SttBackend.BloodStt(model_mutex, language, label, threads) } {
+        run_serve_loop(config)
+    }
+}
+
+priv fn replay_with_blood_stt(
+    model_mutex: std.sync.Mutex<ears.any.Model>,
+    language: str,
+    label: str,
+    threads: u64,
+    input_path: str,
+    output_path: str,
+    config: EngineConfig,
+) -> u8 needs {
+    std.sys.Fs, std.sys.Clock, std.sys.Stdio, OpusLib, ears.card.Cards, std.tasks.Tasks
+} {
+    provide { SttBackend.BloodStt(model_mutex, language, label, threads) } {
+        run_replay_exec(input_path, output_path, config)
     }
 }
 
@@ -52,79 +160,60 @@ priv fn run_serve(args: Vec<str>, initial_config: EngineConfig) -> u8 needs {
         }
     }
 
+    if config.stt.use_blood_stt {
+        let threads = config.stt.blood_stt_threads
+        let model_path = config.stt.blood_stt_model_path.clone()
+        let vad_path = config.stt.blood_stt_vad_path.clone()
+        let language = config.stt.language.clone()
+        let label = config.stt.backend_label.clone()
+        provide { ears.card.Cards.No } {
+            std.sys.Stdio.eprintln("blood-scribe: loading pure-Blood STT model '$model_path' (threads=$threads)...")
+            let model_res = provide { ears.par.Few(threads) } {
+                try load_blood_stt_model(model_path, vad_path)
+            }
+            let loaded = match move model_res {
+                .Ok(m) => m
+                .Err(err) => {
+                    std.sys.Stdio.eprintln("blood-scribe: failed to initialize blood_stt: $err")
+                    return 1
+                }
+            }
+            let model_mutex = std.sync.Mutex.new(move loaded)
+            std.sys.Stdio.eprintln("blood-scribe: pure-Blood STT ready ($label)")
+            let rc = serve_with_blood_stt(model_mutex, language, label, threads, config)
+            let _ = std.sync.Mutex.into_inner(move model_mutex)
+            return rc
+        }
+    }
+
     CurlLib.global_init()
     let stt_cfg = config.stt.clone()
 
     provide { SttBackend.Live(stt_cfg) } {
-        let watcher_ch = std.sync.Channel.new<std.sys.SignalWatcher>(1)
-        let has_watcher = try {
-            let w = std.sys.Signals.open([std.sys.Signal.Int, std.sys.Signal.Term])?
-            match watcher_ch.send(move w) {
-                .Ok(()) => true
-                .Err(std.sync.SendError.Closed { item }) | .Err(std.sync.SendError.Full { item }) => {
-                    let _ = try { std.sys.SignalWatcher.close(move item)?; true } catch { std.sys.IoError { .. } => false }
-                    false
-                }
-            }
-        } catch {
-            std.sys.IoError { .. } => false
-        }
+        run_serve_loop(config)
+    }
+}
 
-        let rc: u8 = 0
-        scope {
-            let token = std.tasks.scope_token()
-            if !has_watcher {
-                std.sync.Channel.close(watcher_ch)
-            }
-            let sig_task = fork {
-                let w_opt: Option<std.sys.SignalWatcher> = try {
-                    Option.Some(watcher_ch.recv()?)
-                } catch {
-                    std.sync.ChannelClosed { .. } => .None
-                }
-                match move w_opt {
-                    .Some(watcher) => {
-                        while !token.is_cancelled() {
-                            let sig_opt: Option<std.sys.Signal> = try {
-                                std.sys.Signals.wait(watcher, .Some(250000000))?
-                            } catch {
-                                std.sys.IoError { .. } => .None
-                            }
-                            if sig_opt.is_some() {
-                                std.sys.Stdio.eprintln("blood-scribe: shutdown signal received, stopping...")
-                                token.cancel()
-                                break
-                            }
-                        }
-                        let _ = try {
-                            std.sys.SignalWatcher.close(move watcher)?
-                            true
-                        } catch {
-                            std.sys.IoError { .. } => false
-                        }
-                    }
-                    .None => {}
-                }
-            }
-
-            let serve_res = try {
-                run_tcp_server(config, 0)?
-                0u8
-            } catch {
-                err => {
-                    std.sys.Stdio.eprintln("blood-scribe: server error: $err")
-                    1u8
-                }
-            }
-            rc = serve_res
-            token.cancel()
-            std.sync.Channel.close(watcher_ch)
-            std.tasks.Task.join_ok(move sig_task)
+priv fn run_replay_exec(input_path: str, output_path: str, config: EngineConfig) -> u8 needs {
+    std.sys.Fs, std.sys.Clock, std.sys.Stdio, OpusLib, SttBackend, std.tasks.Tasks
+} {
+    try {
+        let artifact = replay_fixture_file(input_path, config)?
+        if output_path.is_empty() {
+            std.sys.Stdio.write_out(std.bytes.of_str(artifact.markdown))?
+        } else {
+            std.sys.write_text(output_path, artifact.markdown)?
         }
-        std.sync.Channel.close_drain(move watcher_ch) { move w =>
-            let _ = try { std.sys.SignalWatcher.close(move w)?; true } catch { std.sys.IoError { .. } => false }
+        0u8
+    } catch {
+        ReplayError.Io { .. } | ReplayError.Wire { .. } | ReplayError.Codec { .. } | ReplayError.Pipeline { .. } => {
+            std.sys.Stdio.eprintln("blood-scribe: replay failed")
+            1u8
         }
-        rc
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("blood-scribe: failed to write output")
+            1u8
+        }
     }
 }
 
@@ -155,28 +244,35 @@ priv fn run_replay(args: Vec<str>, config: EngineConfig) -> u8 needs {
         return 2
     }
 
+    if config.stt.use_blood_stt {
+        let threads = config.stt.blood_stt_threads
+        let model_path = config.stt.blood_stt_model_path.clone()
+        let vad_path = config.stt.blood_stt_vad_path.clone()
+        let language = config.stt.language.clone()
+        let label = config.stt.backend_label.clone()
+        provide { ears.card.Cards.No } {
+            let model_res = provide { ears.par.Few(threads) } {
+                try load_blood_stt_model(model_path, vad_path)
+            }
+            let loaded = match move model_res {
+                .Ok(m) => m
+                .Err(err) => {
+                    std.sys.Stdio.eprintln("blood-scribe: failed to initialize blood_stt: $err")
+                    return 1
+                }
+            }
+            let model_mutex = std.sync.Mutex.new(move loaded)
+            let rc = replay_with_blood_stt(model_mutex, language, label, threads, input_path, output_path, config)
+            let _ = std.sync.Mutex.into_inner(move model_mutex)
+            return rc
+        }
+    }
+
     CurlLib.global_init()
     let stt_cfg = config.stt.clone()
 
     provide { SttBackend.Live(stt_cfg) } {
-        try {
-            let artifact = replay_fixture_file(input_path, config)?
-            if output_path.is_empty() {
-                std.sys.Stdio.write_out(std.bytes.of_str(artifact.markdown))?
-            } else {
-                std.sys.write_text(output_path, artifact.markdown)?
-            }
-            0u8
-        } catch {
-            ReplayError.Io { .. } | ReplayError.Wire { .. } | ReplayError.Codec { .. } | ReplayError.Pipeline { .. } => {
-                std.sys.Stdio.eprintln("blood-scribe: replay failed")
-                1u8
-            }
-            std.sys.IoError { .. } => {
-                std.sys.Stdio.eprintln("blood-scribe: failed to write output")
-                1u8
-            }
-        }
+        run_replay_exec(input_path, output_path, config)
     }
 }
 
