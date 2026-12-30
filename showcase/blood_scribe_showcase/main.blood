@@ -50,14 +50,13 @@ priv const T_VO_06: u64 = 41400      // 41.40s..43.20s:TABLETOP CHAOS. red slap
 priv const T_CUT_3D: u64 = 43200     // 43.20s..51.20s:3D Tavern Celebration + Red-Robed Scribe + D20!
 priv const T_VO_THORIN: u64 = 47700
 priv const T_VO_LYRA: u64 = 47880
-priv const T_CUT_OUTRO: u64 = 51200  // 51.20s..63.00s:Mic-drop -> 3D PURE BLOOD Mirror Pool -> 3D Scribe Emblem!
-priv const T_VO_08: u64 = 51300
-priv const T_BLOOD_SLAM: u64 = 54140 // 54.14s:        Monumental octave-dropped PURE BLOOOOOOD on 3D rippling liquid!
-priv const T_ON_PI4: u64 = 56900     // 56.90s:        "on a Pi 4." smooth reveal over the shimmering dark ripples
-priv const T_BLOOD_OUT: u64 = 57900  // 57.90s..58.58s:680ms smooth obsidian dissolve into 3D Scribe Emblem
-priv const T_LOGO: u64 = 58580       // 58.58s..63.00s:Smooth 3D Blood-Scribe Emblem rise + bronze gong linger (4.42s)!
-priv const T_END: u64 = 63000
-priv const TOTAL_FRAMES: u64 = 3780
+priv const T_CUT_OUTRO: u64 = 51200  // 51.20s..62.00s:Setup -> 0.4s silence -> 3D PURE BLOOD Drop -> Quiet Scribe Emblem!
+priv const T_VO_08_SETUP: u64 = 51300 // 51.30s..54.65s:"No GPU. No matrix ops. All on a Pi 4."
+priv const T_BLOOD_SLAM: u64 = 55100 // 55.10s..57.65s:Crisp deep "PURE BLOOD." (~1s VO) + 3D mirror-water ripples (2.55s)
+priv const T_BLOOD_OUT: u64 = 57100  // 57.10s..57.65s:550ms smooth obsidian dissolve into quiet Scribe Emblem
+priv const T_LOGO: u64 = 57650       // 57.65s..62.00s:Quiet 3D Blood-Scribe Emblem + bronze gong linger (4.35s, no extra VO!)
+priv const T_END: u64 = 62000
+priv const TOTAL_FRAMES: u64 = 3720
 
 priv fn fade_in(t: u64, at_ms: u64, dur_ms: u64) -> f32 {
     bloodshot.smoother(bloodshot.ramp(t, bloodshot.ms(at_ms), bloodshot.ms(dur_ms)))
@@ -1048,53 +1047,56 @@ priv fn draw_shot_outro(
 ) {
     let t = sample.t_ns
     if t < bloodshot.ms(T_BLOOD_SLAM) {
-        // Phase 1 (51.20s -> 54.14s): NO GPU. / NO MATRIX OPS. smoothly dimming into obsidian dark
-        // across the 380ms breath right before the 3D PURE BLOOD mirror-water slam!
-        let a1 = fade_in(t, 51300, 160)
-        let a2 = fade_in(t, 52660, 160)
-        let pre_out = fade_in(t, 53560, 520)
+        // Phase 1 (51.20s -> 55.10s): Fast escalating setup ("No GPU. No matrix ops. All on a Pi 4.")
+        // building tension, then smoothly dimming into 0.4s dead silence before the single big drop!
+        let a1 = fade_in(t, 51300, 140)
+        let a2 = fade_in(t, 52560, 140)
+        let a3 = fade_in(t, 53580, 140)
+        let pre_out = fade_in(t, 54660, 380)
         let pre_vis = 1.0 - pre_out
         let root_st = v.style(ui.Style { bg: .Some(VOID) })
         v.stack("s10a_pre", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
             stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
             let a1_vis = a1 * pre_vis
             let a2_vis = a2 * pre_vis
+            let a3_vis = a3 * pre_vis
             if a1_vis > 0.005 {
-                draw_serif_center(r.ft_bold, mut v, mut stage, "o_1", "NO GPU.", 480.0, 210.0, r.tb_big, MUTED, 0.80, (1.0 - a1) * 14.0 - pre_out * 18.0, a1_vis)
+                draw_serif_center(r.ft_bold, mut v, mut stage, "o_1", "NO GPU.", 480.0, 146.0, r.tb_big, MUTED, 0.80, (1.0 - a1) * 14.0 - pre_out * 14.0, a1_vis)
             }
             if a2_vis > 0.005 {
-                draw_serif_center(r.ft_bold, mut v, mut stage, "o_2", "NO MATRIX OPS.", 480.0, 326.0, r.tb_big, PAPER, 0.80, (1.0 - a2) * 14.0 - pre_out * 18.0, a2_vis)
+                draw_serif_center(r.ft_bold, mut v, mut stage, "o_2", "NO MATRIX OPS.", 480.0, 266.0, r.tb_big, PAPER, 0.80, (1.0 - a2) * 14.0 - pre_out * 14.0, a2_vis)
+            }
+            if a3_vis > 0.005 {
+                draw_serif_center(r.ft_bold, mut v, mut stage, "o_3", "ALL ON A PI 4.", 480.0, 388.0, r.tb_big, BLOOD_SOFT, 0.80, (1.0 - a3) * 14.0 - pre_out * 14.0, a3_vis)
             }
         }
         return
     }
 
     if t < bloodshot.ms(T_LOGO) {
-        // Phase 2 (54.14s -> 58.58s): KIT LANGTON 3D METALRT "PURE BLOOD" ON RIPPLING MIRROR LIQUID!
-        // Still mirror-black reflection at t=0 breaking into physical ray-traced glowing crimson
-        // concentric water ripples across 2.75s, then smooth "ON A RASPBERRY PI 4." + obsidian dissolve!
+        // Phase 2 (55.10s -> 57.65s): THE SINGLE BIG DROP — 3D MetalRT "PURE BLOOD" on mirror water!
+        // Punchy ~1s deep vocal, then 1.5s of pure expanding ray-traced crimson ripples + sub-boom,
+        // dissolving cleanly into the quiet 3D Scribe emblem signature!
         let wf = (sample.frame / 3) * 3
         let qt = bloodshot.frame_to_ns(wf, 60u32)
         let local_s = bloodshot.secs(std.u64.saturating_sub(qt, bloodshot.ms(T_BLOOD_SLAM)))
-        let push_u = ui.clamp01(local_s / 3.4)
+        let push_u = ui.clamp01(local_s / 2.55)
 
-        let eye = vec3(0.0, 0.92 - 0.10 * push_u, 8.65 - 0.85 * push_u)
+        let eye = vec3(0.0, 0.92 - 0.09 * push_u, 8.65 - 0.78 * push_u)
         let aim = vec3(0.0, 0.24, 0.0)
-        let cam = bloodshot.Camera3D.photograph(eye, aim, 8.55 - 0.85 * push_u, 0.24, 0.44, 8.0)
+        let cam = bloodshot.Camera3D.photograph(eye, aim, 8.55 - 0.78 * push_u, 0.24, 0.44, 8.0)
 
         stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
             spp: 10u32, bounces: 4u32, sample_key: .Some(1042u64), denoise_passes: 0u32
             coverage_filter: 0.62, environment: vec3(0.002, 0.0004, 0.0005), exposure: 1.18
         })
 
-        // Deep obsidian backdrop wall behind PURE BLOOD (dark wine vignette, NEVER washes out the water!)
         stage.scene3d.instance(
             r.party.card,
             bloodshot.Transform3D.at(vec3(0.0, 2.2, -3.8)).scaled(22.0, 8.0, 1.0),
             bloodshot.Material3D { albedo: vec3(0.018, 0.001, 0.002), roughness: 0.92 },
         )
 
-        // Pure obsidian mirror-black liquid floor — pitch black everywhere EXCEPT the glowing ruby reflection!
         let water_mat = bloodshot.Material3D {
             albedo: vec3(0.002, 0.0005, 0.0005)
             roughness: 0.010
@@ -1111,9 +1113,7 @@ priv fn draw_shot_outro(
             water_mat,
         )
 
-        // Colossal rich ruby-crimson "PURE BLOOD" standing directly on the y = 0.0 waterline!
-        // Tuned to deep saturated dragon-blood emission (zero salmon/white AgX clipping!)
-        let sign_intensity: f32 = 2.65 + 0.55 * ui.clamp01(local_s / 0.25)
+        let sign_intensity: f32 = 2.65 + 0.55 * ui.clamp01(local_s / 0.22)
         let sign_mat = bloodshot.Material3D {
             albedo: vec3(0.0, 0.0, 0.0)
             base_ior: 1.0
@@ -1125,9 +1125,8 @@ priv fn draw_shot_outro(
         stage.scene3d.instance(r.party.blood_sign, bloodshot.Transform3D.at(vec3(0.0, 0.005, 0.0)), sign_mat)
 
         let a_in_veil = 1.0 - fade_in(qt, T_BLOOD_SLAM, 260)
-        let out_dissolve = fade_in(qt, T_BLOOD_OUT, 660)
-        let veil_a = std.num.max<f32>(a_in_veil * 0.90, out_dissolve * 0.94)
-        let a_pi4 = fade_in(qt, T_ON_PI4, 280) * (1.0 - out_dissolve)
+        let out_dissolve = fade_in(qt, T_BLOOD_OUT, 540)
+        let veil_a = std.num.max<f32>(a_in_veil * 0.85, out_dissolve * 0.94)
 
         v.stack("s10a_pool_ui", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
             stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
@@ -1144,14 +1143,6 @@ priv fn draw_shot_outro(
                 ambient_radius: 0.88
             })
 
-            if a_pi4 > 0.005 {
-                let pi4_in = fade_in(qt, T_ON_PI4, 280)
-                draw_serif_center(
-                    r.ft_bold, mut v, mut stage, "ob_pi4", "ON A RASPBERRY PI 4.",
-                    480.0, 474.0, r.tb_med_serif, PAPER, 0.86, (1.0 - pi4_in) * 14.0, a_pi4,
-                )
-            }
-
             if veil_a > 0.01 {
                 let _ = bloodshot.draw_panel(mut v, "ob_veil", ui.Rect.new(0.0, 0.0, 960.0, 540.0), bloodshot.PanelSpec {
                     fill: bloodshot.with_alpha(VOID, veil_a)
@@ -1161,8 +1152,8 @@ priv fn draw_shot_outro(
         return
     }
 
-    // 3D Hero Red-Robed Scribe Icon Emblem rising smoothly out of obsidian darkness & lingering to 63.00s!
-    let hold_frame = if sample.frame < 3648 { stop_step_frame(sample.frame) } else { 3645 }
+    // Phase 3 (57.65s -> 62.00s): Quiet Signature Finale — 3D Red-Robed Scribe Emblem + Bronze Gong!
+    let hold_frame = if sample.frame < 3588 { stop_step_frame(sample.frame) } else { 3585 }
     let qt = bloodshot.frame_to_ns(hold_frame, 60u32)
     let local_s = bloodshot.secs(std.u64.saturating_sub(qt, bloodshot.ms(T_LOGO)))
 
@@ -1257,36 +1248,36 @@ priv fn build_music(dur_ns: u64) -> audio.Buffer {
     sc.space(1.2, 16.0, 0.45, 0.50)
     // Bars 2..6 (opening), DROP BEAT DEAD on Bar 7 (11.6..14.5s SIGILL crash!), SLAM BACK IN Bar 8..26!
     sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 2u32, 6u32, "x...x...x...x...", "7...5...7...5...")
-    sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 8u32, 25u32, "x...x...x...x...", "7...5...7...5...")
+    sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 8u32, 26u32, "x...x...x...x...", "7...5...7...5...")
     sc.drums(audio.Rack.braun_kit(), .ClosedHat, 8u32, 22u32, "..x...x...x...x.", "4...3...5...3...")
     sc.drums(audio.Rack.braun_kit(), .Rim, 10u32, 21u32, "....x.......x...", "....5.......6...")
     sc.pluck(audio.Rack.glass_fm_pluck().warm(0.75), 2u32, 6u32, "1...3...5...4...", "5...4...5...4...", 4)
-    sc.pluck(audio.Rack.glass_fm_pluck().warm(0.75), 8u32, 25u32, "1...3...5...4...", "5...4...5...4...", 4)
-    // Drop groove dead before the octave-dropped PURE BLOOD slam at 53.76s!
-    sc.tail_fade(bloodshot.ms(53350))
+    sc.pluck(audio.Rack.glass_fm_pluck().warm(0.75), 8u32, 26u32, "1...3...5...4...", "5...4...5...4...", 4)
+    // Cut groove dead right as "All on a Pi 4." lands, leaving 0.4s of pure suspense silence before PURE BLOOD!
+    sc.tail_fade(bloodshot.ms(54550))
     sc.bounce_raw(audio.KitBank.empty())
 }
 
 priv fn build_finale_stings(dur_ns: u64) -> audio.Buffer {
     let ens = bloodshot.Ensemble.new(dur_ns)
-    // 1. Monumental sub-bass boom + dark D2 BraamHorn drone cradling the 2.4s PURE BLOOOOOOD drop!
-    ens.drum(54.14, 46.0, 2.20, -4.5)
+    // 1. THE SINGLE BIG DROP (55.10s): punchy ~1s deep "PURE BLOOD." carried by 2.2s sub-boom & dark D2 horn!
+    ens.drum(55.10, 46.0, 2.05, -4.5)
     ens.brass(bloodshot.Swell {
-        start_s: 53.95, crest_s: 54.65, end_s: 56.85, hz: 73.42, level_db: -14.5
-    }, 7.0, 0.48)
-    // 2. BLOOD-SCRIBE Emblem ceremonial reveal: low drum + bowed bronze gong + warm D-fifth brass (58.60s)
-    ens.drum(58.60, 52.0, 1.85, -3.5)
+        start_s: 55.02, crest_s: 55.35, end_s: 57.35, hz: 73.42, level_db: -14.5
+    }, 7.0, 0.42)
+    // 2. QUIET SIGNATURE FINALE (57.65s): ceremonial low drum + bowed bronze gong + warm D-fifth chord (no extra VO!)
+    ens.drum(57.65, 52.0, 1.85, -4.0)
     ens.bronze(bloodshot.Swell {
-        start_s: 58.58, crest_s: 58.85, end_s: 61.55, hz: 146.83, level_db: -10.5
+        start_s: 57.62, crest_s: 57.92, end_s: 60.75, hz: 146.83, level_db: -10.0
     })
     ens.brass(bloodshot.Swell {
-        start_s: 58.60, crest_s: 59.15, end_s: 61.35, hz: 146.83, level_db: -15.5
-    }, 7.0, 0.22)
-    let tr = ens.hall(0.95, -13.5)
-    // Guarantee ultra-clean decay into pure silence across 61.8..62.4s so 62.4..63.0s is <-90 dBFS!
+        start_s: 57.65, crest_s: 58.20, end_s: 60.55, hz: 146.83, level_db: -15.0
+    }, 7.0, 0.20)
+    let tr = ens.hall(0.95, -13.0)
+    // Guarantee ultra-clean decay into pure silence across 60.9..61.5s so 61.5..62.0s is <-90 dBFS!
     let sr = 48000u64
-    let f_start = 61800u64 * sr / 1000u64
-    let f_end = 62400u64 * sr / 1000u64
+    let f_start = 60900u64 * sr / 1000u64
+    let f_end = 61500u64 * sr / 1000u64
     let total = tr.samples.len() / 2
     for fi in f_start..total {
         let g: f32 = if fi >= f_end {
@@ -1325,7 +1316,8 @@ priv fn build_audio_and_envelopes(
     let v06  = load_vo("vo_06")?
     let v_th = load_vo("vo_07_thorin")?
     let v_ly = load_vo("vo_07_lyra")?
-    let v08  = load_vo("vo_08_blood")?
+    let v08_setup = load_vo("vo_08_setup")?
+    let v08_pb    = load_vo("vo_08_pure_blood")?
 
     accumulate_env(mut env_main, v01a, T_VO_01A)
     accumulate_env(mut env_main, v01b, T_VO_01B)
@@ -1338,7 +1330,8 @@ priv fn build_audio_and_envelopes(
     accumulate_env(mut env_main, v05a, T_VO_05A)
     accumulate_env(mut env_main, v05b, T_VO_05B)
     accumulate_env(mut env_main, v06,  T_VO_06)
-    accumulate_env(mut env_main, v08,  T_VO_08)
+    accumulate_env(mut env_main, v08_setup, T_VO_08_SETUP)
+    accumulate_env(mut env_main, v08_pb, T_BLOOD_SLAM)
     accumulate_env(mut env_thorin, v_th, T_VO_THORIN)
     accumulate_env(mut env_lyra, v_ly, T_VO_LYRA)
     smooth_env(mut env_main)
@@ -1368,7 +1361,8 @@ priv fn build_audio_and_envelopes(
             mix.add_voice(v06,  bloodshot.ms(T_VO_06),  0, bloodshot.ms(7000), 0.5)
             mix.add_voice(v_th, bloodshot.ms(T_VO_THORIN), 0, bloodshot.ms(3000), 0.0)
             mix.add_voice(v_ly, bloodshot.ms(T_VO_LYRA),   0, bloodshot.ms(3000), 0.0)
-            mix.add_voice(v08,  bloodshot.ms(T_VO_08),  0, bloodshot.ms(9500), 0.5)
+            mix.add_voice(v08_setup, bloodshot.ms(T_VO_08_SETUP), 0, bloodshot.ms(4000), 0.5)
+            mix.add_voice(v08_pb,    bloodshot.ms(T_BLOOD_SLAM),  0, bloodshot.ms(2000), 1.0)
 
             // Slash & crash foley locked to 3D prop strikes
             mix.foley.lock_hit(bloodshot.ms(5450), 440.0, -0.45, .Accent)
@@ -1502,7 +1496,7 @@ priv fn build_scene(wav_path: Option<str>) -> bloodshot.Scene<ShowcaseRig>
             bloodshot.ms(T_LOGO)
         ]
         holds: [
-            bloodshot.Span { start_ns: bloodshot.ms(60800), end_ns: bloodshot.ms(T_END) }
+            bloodshot.Span { start_ns: bloodshot.ms(59800), end_ns: bloodshot.ms(T_END) }
         ]
     }
 }
