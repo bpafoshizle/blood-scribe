@@ -58,9 +58,9 @@ impl bloodshot.Painter for IconRig {
     }
 }
 
-priv fn build_icon_scene() -> bloodshot.Scene<IconRig> fails { bloodshot.Error } {
+priv fn build_icon_scene() -> bloodshot.Scene<IconRig> needs { bloodshot.TextHost } fails { bloodshot.Error } {
     let g = bloodshot.Geometry3D {}
-    let party = bloodshot.blood_scribe_showcase.build_party_bank(mut g)?
+    let party = bloodshot.blood_scribe_showcase.build_party_bank(mut g, ui.FACE_BOLD)?
     let seq = bloodshot.Seq.new()
     let _ = seq.beat("Icon")
     seq.seek(bloodshot.ms(100))

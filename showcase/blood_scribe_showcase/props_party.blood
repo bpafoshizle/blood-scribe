@@ -46,6 +46,11 @@ pub struct PartyBank {
     pub brass_ring: bloodshot.MeshId
     pub sweep: bloodshot.MeshId
     pub card: bloodshot.MeshId
+    // 3D "PURE BLOOD" mirror-liquid water reflection stage (Kit Langton ref2_blood tribute!)
+    pub blood_sign: bloodshot.MeshId
+    pub blood_sign_alpha: bloodshot.Map3D
+    pub blood_sign_emit: bloodshot.Map3D
+    pub water_pool: bloodshot.DynamicMesh3D
 }
 
 // =============================================================================================
@@ -321,9 +326,142 @@ priv fn build_d20_mesh(mut g: bloodshot.Geometry3D) -> bloodshot.MeshId fails { 
     g.painted_mesh(move mesh, wear.view_of())?
 }
 
-pub fn build_party_bank(mut g: bloodshot.Geometry3D) -> PartyBank fails { bloodshot.Error } {
+// =============================================================================================
+// 3D "PURE BLOOD" Glowing Sign + Dynamic Rippling Mirror-Liquid Water Floor (MetalRT)
+// =============================================================================================
+
+priv const WATER_NX: u64 = 136
+priv const WATER_NZ: u64 = 84
+priv const WATER_W: f32 = 16.0
+priv const WATER_Z_MIN: f32 = -1.6
+priv const WATER_Z_MAX: f32 = 8.4
+
+priv fn build_blood_sign_quad() -> bloodshot.Mesh3D {
+    // Vertical quad standing right on y = 0.0 (width 6.40, height 1.38), UV v=0 bottom, v=1 top
+    // (Matches MetalRT Color2D UV orientation so PURE BLOOD stands upright right on the waterline!)
+    let m = bloodshot.Mesh3D {}
+    let hw: f32 = 3.20
+    let h: f32 = 1.38
+    let n = pt_v3(0.0, 0.0, 1.0)
+    m.vertex(pt_v3(-hw, 0.0, 0.0), n, 0.0, 0.0)
+    m.vertex(pt_v3(hw,  0.0, 0.0), n, 1.0, 0.0)
+    m.vertex(pt_v3(-hw, h,   0.0), n, 0.0, 1.0)
+    m.vertex(pt_v3(hw,  h,   0.0), n, 1.0, 1.0)
+    m.indices.push(0u32); m.indices.push(1u32); m.indices.push(3u32)
+    m.indices.push(0u32); m.indices.push(3u32); m.indices.push(2u32)
+    m
+}
+
+priv fn build_water_pool_rest() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let up = pt_v3(0.0, 1.0, 0.0)
+    for iz in 0..WATER_NZ {
+        let vz = iz.to_f32() / (WATER_NZ - 1).to_f32()
+        let z = WATER_Z_MIN + vz * (WATER_Z_MAX - WATER_Z_MIN)
+        for ix in 0..WATER_NX {
+            let ux = ix.to_f32() / (WATER_NX - 1).to_f32()
+            let x = (ux - 0.5) * WATER_W
+            m.vertex(pt_v3(x, 0.0, z), up, ux, vz)
+        }
+    }
+    for iz in 0..(WATER_NZ - 1) {
+        let row = iz * WATER_NX
+        for ix in 0..(WATER_NX - 1) {
+            let a = (row + ix).to_u32()
+            let b = (row + ix + 1).to_u32()
+            let c = (row + ix + WATER_NX).to_u32()
+            let d = (row + ix + WATER_NX + 1).to_u32()
+            // Upward (+Y) winding for floor plane (x increases right, z increases forward)
+            m.indices.push(a); m.indices.push(c); m.indices.push(d)
+            m.indices.push(a); m.indices.push(d); m.indices.push(b)
+        }
+    }
+    m
+}
+
+/// Analytic concentric water ripples expanding outward from the base of "PURE BLOOD" across
+/// the obsidian mirror floor — razor-sharp mirror reflection at t=0 breaking into physical
+/// ray-traced crimson liquid waves as local_s advances!
+@derive(Copy)
+pub struct RippleWaterSrc {
+    pub local_s: f32
+}
+
+impl bloodshot.PatchSource for RippleWaterSrc {
+    fn sample_vertex(src: RippleWaterSrc, index: u64, _t_ns: u64) -> bloodshot.PatchVertex {
+        let iz = index / WATER_NX
+        let ix = index % WATER_NX
+        let ux = ix.to_f32() / (WATER_NX - 1).to_f32()
+        let vz = iz.to_f32() / (WATER_NZ - 1).to_f32()
+        let x = (ux - 0.5) * WATER_W
+        let z = WATER_Z_MIN + vz * (WATER_Z_MAX - WATER_Z_MIN)
+
+        let t = src.local_s
+        if t <= 0.02 {
+            return bloodshot.PatchVertex { point: pt_v3(x, 0.0, z), normal: pt_v3(0.0, 1.0, 0.0) }
+        }
+
+        // Five wave origins right along the waterline base of "PURE BLOOD"
+        let origins_x: [f32; 5] = [-2.40, -1.20, 0.0, 1.20, 2.40]
+        let front = t * 2.35
+        let ramp = ui.clamp01(t / 0.45)
+        let h: f32 = 0.0
+        let dhx: f32 = 0.0
+        let dhz: f32 = 0.0
+
+        for k in 0..5 {
+            let dx = x - origins_x[k]
+            let dz = z - 0.04
+            let r2 = dx * dx + dz * dz
+            let r = std.f32.sqrt(r2 + 0.004)
+            if r < front {
+                // Smooth expanding wavefront envelope (glass-still mirror ahead of front!)
+                let lead = ui.clamp01((front - r) / 0.65)
+                let lead_s = lead * lead * (3.0 - 2.0 * lead)
+                let decay = 1.0 / (1.0 + 0.28 * r)
+                let amp = 0.0115 * ramp * lead_s * decay
+                let freq: f32 = 16.5
+                let phase = r * freq - t * 11.0 + k.to_f32() * 0.8
+                let s = std.f32.sin(phase)
+                let c = std.f32.cos(phase)
+                h = h + amp * s
+                let dr = amp * freq * c
+                dhx = dhx + dr * (dx / r)
+                dhz = dhz + dr * (dz / r)
+            }
+        }
+
+        let nx = -dhx
+        let ny: f32 = 1.0
+        let nz = -dhz
+        let inv_l = 1.0 / std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+        bloodshot.PatchVertex {
+            point: pt_v3(x, h, z)
+            normal: pt_v3(nx * inv_l, ny * inv_l, nz * inv_l)
+        }
+    }
+}
+
+pub fn build_party_bank(mut g: bloodshot.Geometry3D, blood_font: u8) -> PartyBank
+    needs { bloodshot.TextHost } fails { bloodshot.Error } {
     let d20 = build_d20_mesh(mut g)?
     let hood_m = build_scribe_hood()?
+    let water_pool = g.add_dynamic_mesh(build_water_pool_rest(), false)?
+
+    // Rasterize crisp 4x4 supersampled "PURE BLOOD" with baseline kissing the bottom edge (y = 0 waterline!)
+    let sign_tex = bloodshot.rasterize_text(2048u32, 440u32, "PURE BLOOD", bloodshot.TextRasterOptions {
+        size_px: 248.0
+        face: blood_font
+        align: .Center
+        tracking_em: 0.03
+        x_px: 1024.0
+        y_px: 175.0
+        color: bloodshot.Rgba2D { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+        background: bloodshot.Rgba2D { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    })?
+    let blood_sign_alpha = sign_tex.upload_linear(mut g)?
+    let blood_sign_emit = sign_tex.upload_srgb(mut g)?
+
     PartyBank {
         mini_base: g.add(build_mini_base())
         mini_rim: g.add(bloodshot.Mesh3D.ring(0.39, 0.43, 0.022, 0.005, 36))
@@ -355,6 +493,10 @@ pub fn build_party_bank(mut g: bloodshot.Geometry3D) -> PartyBank fails { bloods
         brass_ring: g.add(bloodshot.Mesh3D.ring(0.76, 0.92, 0.09, 0.015, 72))
         sweep: g.add(bloodshot.Mesh3D.cyclorama(32.0, 12.0, -9.0, 4.0, 14.0))
         card: g.add(bloodshot.Mesh3D.panel())
+        blood_sign: g.add(build_blood_sign_quad())
+        blood_sign_alpha
+        blood_sign_emit
+        water_pool
     }
 }
 
