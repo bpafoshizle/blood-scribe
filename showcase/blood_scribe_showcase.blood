@@ -1,48 +1,112 @@
-/// Blood-Scribe Showcase.
-/// Pure-Blood multi-speaker voice transcription running on an unsupported Raspberry Pi 4
-/// (ARMv8.0-A, BLOOD_CPU=generic, SDOT=false), formally verified with pkg/verify, wired to
-/// Discord DAVE E2EE at lower RAM than the TypeScript bot, and closing on a 3D MetalRT D&D d20.
-/// Stage coordinates: 960 x 540 points (1920 x 1080 pixels at 2x). Zero PII.
+/// Blood-Scribe Showcase v2 — Blood / Hex High-Contrast Cinema Edition.
+/// Voice-driven (Kokoro-82M MLX), audio-reactive crimson halation waveforms, full-bleed polarity
+/// flips (obsidian / blood-red / editorial cream), condensed editorial serif display type, nested
+/// proportional memory squares (53 MiB inside 93 MiB), and a 3D MetalRT D20 tabletop finale with
+/// real simultaneous stereo-overlapping D&D voices. Zero SaaS boxes. Zero PII.
 namespace bloodshot.blood_scribe_showcase
 
 // =============================================================================================
-// Palette (high-contrast obsidian, warm parchment, crimson, emerald, gold)
+// Palette (Obsidian, Blood-Red Full-Bleed, Warm Editorial Cream, Gold & Emerald Accents)
 // =============================================================================================
 
-priv const BG_INK: ui.Color = ui.Color.srgb(10u8, 12u8, 16u8, 1.0)
-priv const CARD_DARK: ui.Color = ui.Color.srgb(18u8, 21u8, 28u8, 0.94)
-priv const CARD_BORDER: ui.Color = ui.Color.srgb(58u8, 66u8, 82u8, 0.90)
-priv const RULE_DIM: ui.Color = ui.Color.srgb(54u8, 62u8, 78u8, 0.85)
-priv const PAPER: ui.Color = ui.Color.srgb(246u8, 240u8, 218u8, 1.0)
-priv const TEXT_MAIN: ui.Color = ui.Color.srgb(228u8, 232u8, 240u8, 1.0)
-priv const TEXT_MUTED: ui.Color = ui.Color.srgb(168u8, 178u8, 196u8, 1.0)
-priv const CRIMSON: ui.Color = ui.Color.srgb(255u8, 112u8, 118u8, 1.0)
-priv const CRIMSON_BG: ui.Color = ui.Color.srgb(42u8, 12u8, 16u8, 0.95)
-priv const EMERALD: ui.Color = ui.Color.srgb(96u8, 240u8, 178u8, 1.0)
-priv const EMERALD_BG: ui.Color = ui.Color.srgb(14u8, 44u8, 34u8, 0.95)
-priv const AMBER: ui.Color = ui.Color.srgb(255u8, 184u8, 92u8, 1.0)
-priv const AMBER_BG: ui.Color = ui.Color.srgb(62u8, 42u8, 16u8, 0.92)
-priv const SLATE_BAR: ui.Color = ui.Color.srgb(112u8, 134u8, 168u8, 1.0)
-priv const SKY: ui.Color = ui.Color.srgb(122u8, 184u8, 255u8, 1.0)
+priv const VOID: ui.Color = ui.Color.srgb(8u8, 6u8, 7u8, 1.0)
+priv const BLOOD_BG: ui.Color = ui.Color.srgb(242u8, 54u8, 52u8, 1.0)
+priv const BLOOD_GLOW: ui.Color = ui.Color.srgb(255u8, 52u8, 56u8, 1.0)
+priv const BLOOD_SOFT: ui.Color = ui.Color.srgb(255u8, 118u8, 122u8, 1.0)
+priv const BLOOD_DARK: ui.Color = ui.Color.srgb(96u8, 14u8, 18u8, 1.0)
+priv const CREAM: ui.Color = ui.Color.srgb(245u8, 237u8, 224u8, 1.0)
+priv const INK_DARK: ui.Color = ui.Color.srgb(6u8, 4u8, 4u8, 1.0)
+priv const INK_SUB: ui.Color = ui.Color.srgb(68u8, 38u8, 40u8, 1.0)
+priv const PAPER: ui.Color = ui.Color.srgb(248u8, 240u8, 222u8, 1.0)
+priv const MUTED: ui.Color = ui.Color.srgb(174u8, 164u8, 162u8, 1.0)
+priv const GOLD: ui.Color = ui.Color.srgb(255u8, 194u8, 92u8, 1.0)
+priv const EMERALD: ui.Color = ui.Color.srgb(96u8, 242u8, 178u8, 1.0)
+priv const EMERALD_BG: ui.Color = ui.Color.srgb(14u8, 44u8, 34u8, 0.94)
+priv const RULE_RED: ui.Color = ui.Color.srgb(132u8, 28u8, 32u8, 0.85)
+
+priv const FONT_SERIF_BOLD: u8 = 16u8
+priv const FONT_SERIF_ITALIC: u8 = 17u8
+priv const PATH_SERIF_BOLD: str = "/System/Library/Fonts/Supplemental/Georgia Bold.ttf"
+priv const PATH_SERIF_ITALIC: str = "/System/Library/Fonts/Supplemental/Georgia Italic.ttf"
+priv const VO_DIR: str = "target/vo"
 
 // =============================================================================================
-// Master Clock (120 BPM -> 1 beat = 500 ms, 92 beats = 46.0 s)
+// Exact Voice-Locked Edit Timeline (ms -> ns, total 57.5 s = 3,450 frames @ 60 fps)
 // =============================================================================================
 
-priv fn clock() -> bloodshot.BeatGrid { bloodshot.BeatGrid.new(120.0) }
+priv const T_VO_01A: u64 = 300       // 0.30s..5.23s:  "I wanted my D&D sessions transcribed on a Pi 4."
+priv const T_VO_01B: u64 = 5350      // 5.35s..7.80s:  "No GPU. No NPU. No cloud."
+priv const T_VO_02A: u64 = 8000      // 8.00s..11.20s: "One problem. Blood doesn't even support the Pi 4."
+priv const T_SLAP_UNSUP: u64 = 9240  // 9.24s:         FULL-BLEED RED SLAP: UNSUPPORTED.
+priv const T_VO_02B: u64 = 11350     // 11.35s..14.53s:"First run crashed instantly. Illegal instruction."
+priv const T_VO_03A: u64 = 14750     // 14.75s..18.53s:"So I compiled it generic. No matrix ops. No Python."
+priv const T_VO_03B: u64 = 18700     // 18.70s..23.17s:"Just 1.7 MB of pure Blood, speech recognition and all."
+priv const T_VO_04A: u64 = 23400     // 23.40s..26.46s:"Then I used Blood's own formal verifier to prove it."
+priv const T_VO_04B: u64 = 26600     // 26.60s..30.16s:"Injected a bug on purpose. Caught it dead on the first try."
+priv const T_SLAP_PROVED: u64 = 29450 // 29.45s..31.05s: FULL-BLEED RED SLAP: PROVED.
+priv const T_VO_05A: u64 = 31100     // 31.10s..36.20s:"Here's the wild part. Full neural model = 53 MB RAM." (CREAM)
+priv const T_VO_05B: u64 = 36350     // 36.35s..40.08s:"The TypeScript Discord bot just forwarding audio? 93."
+priv const T_VO_06: u64 = 41400      // 41.40s..47.54s:"Best of all, it handles tabletop chaos. Listen..."
+priv const T_CUT_3D: u64 = 43200     // 43.20s..51.20s: 8.0s 3D MetalRT D20 Tabletop Finale (480 frames!)
+priv const T_VO_THORIN: u64 = 47700  // 47.70s..50.03s: Thorin (L): "Natural twenty! I'm charging straight..."
+priv const T_VO_LYRA: u64 = 47880    // 47.88s..50.42s: Lyra   (R): "Wait, stop! Don't step on the glowing rune..."
+priv const T_CUT_OUTRO: u64 = 51200  // 51.20s..57.50s: Outro kinetic beats + BLOOD-SCRIBE reflection
+priv const T_VO_08: u64 = 51300      // 51.30s..56.34s: "No GPU. No matrix ops. Pure Blood on a Pi 4. Blood Scribe."
+priv const T_END: u64 = 57500        // 57.50s total
+priv const TOTAL_FRAMES: u64 = 3450
 
-priv const CUT_1B_BEAT: u64 = 11    //  5.5 s: 5-seam pure-Blood pipeline
-priv const CUT_2_BEAT: u64 = 24     // 12.0 s: pkg/verify formal verification
-priv const CUT_3_BEAT: u64 = 43     // 21.5 s: Discord DAVE E2EE + Pi 4 RAM hero comparison
-priv const CUT_4A_BEAT: u64 = 66    // 33.0 s: D&D 3D MetalRT d20 + overlapping chronicle
-priv const CUT_4B_BEAT: u64 = 84    // 42.0 s: Final end card
-priv const END_BEAT: u64 = 92       // 46.0 s: End of film
-
-priv fn fade_in(t: u64, at_ns: u64, dur_ms: u64) -> f32 {
-    bloodshot.smoother(bloodshot.ramp(t, at_ns, bloodshot.ms(dur_ms)))
+priv fn fade_in(t: u64, at_ms: u64, dur_ms: u64) -> f32 {
+    bloodshot.smoother(bloodshot.ramp(t, bloodshot.ms(at_ms), bloodshot.ms(dur_ms)))
 }
 
 priv fn vec3(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+// =============================================================================================
+// Real Audio Envelope Extraction (60 fps RMS from the actual Kokoro-82M WAVs)
+// =============================================================================================
+
+priv fn accumulate_env(mut env: Vec<f32>, buf: audio.Buffer, start_ms: u64) {
+    let sr = if buf.sample_rate > 0u32 { buf.sample_rate.to_f64() } else { 48000.0 }
+    let n_frames = buf.samples.len() / 2
+    if n_frames == 0 { return }
+    let spf = sr / 60.0
+    let f0 = (start_ms.to_f64() * 60.0 / 1000.0).to_u64()
+    let clip_video_frames = ((n_frames.to_f64() / spf) + 1.0).to_u64()
+    for df in 0..clip_video_frames {
+        let vf = f0 + df
+        if vf >= env.len() { break }
+        let s0 = (df.to_f64() * spf).to_u64()
+        let s1 = std.num.min<u64>(n_frames, ((df + 1).to_f64() * spf).to_u64())
+        if s1 <= s0 { continue }
+        let acc: f64 = 0.0
+        for s in s0..s1 {
+            let l = buf.samples[s * 2].to_f64()
+            let r = buf.samples[s * 2 + 1].to_f64()
+            let m = 0.5 * (l.abs() + r.abs())
+            acc = acc + m * m
+        }
+        let rms = std.f64.sqrt(acc / (s1 - s0).to_f64()).to_f32()
+        // Normalize voice RMS (~0.18 peak) cleanly into [0, 1]
+        let lvl = ui.clamp01(rms * 5.2)
+        if lvl > env[vf] { env[vf] = lvl }
+    }
+}
+
+priv fn smooth_env(mut env: Vec<f32>) {
+    let prev: f32 = 0.0
+    for i in 0..env.len() {
+        let x = env[i]
+        let next: f32 = if x > prev { prev + (x - prev) * 0.58 } else { prev + (x - prev) * 0.24 }
+        env[i] = next
+        prev = next
+    }
+}
+
+priv fn sample_env(env: [f32], frame: u64) -> f32 {
+    if env.len == 0 { return 0.0 }
+    let idx = if frame < env.len { frame } else { env.len - 1 }
+    env[idx]
+}
 
 // =============================================================================================
 // 3D Hero Prop: Beveled Dragon-Blood & Burnished-Gold D20 (Regular Icosahedron)
@@ -53,8 +117,8 @@ priv fn build_d20_mesh(mut g: bloodshot.Geometry3D) -> bloodshot.MeshId fails { 
     let bev = raw.beveled(bloodshot.BevelOptions { width: 0.044, segments: 2u32, angle_deg: 20.0 })
     let mesh = bev.creased_normals(24.0)
     let wear = bloodshot.bake_mesh_wear(mesh, bloodshot.WearOptions {
-        edge_strength: 0.92
-        edge_tint: vec3(1.0, 0.84, 0.42)
+        edge_strength: 0.94
+        edge_tint: vec3(1.0, 0.85, 0.42)
         edge_roughness: -0.35
         edge_metallic: 0.95
         cavity_strength: 0.35
@@ -64,45 +128,42 @@ priv fn build_d20_mesh(mut g: bloodshot.Geometry3D) -> bloodshot.MeshId fails { 
 }
 
 priv fn d20_pose(local_s: f32) -> bloodshot.Transform3D {
-    // Lands on the tabletop with two damped bounces in [0.0, 2.0] s, then gently gleams.
-    let drop_t = ui.clamp01(local_s / 1.20)
-    let b1 = ui.clamp01((local_s - 1.20) / 0.50)
-    let b2 = ui.clamp01((local_s - 1.70) / 0.34)
+    // Graceful weighted tumble with controlled spin (zero specular strobe under strict QA!)
+    let drop_t = ui.clamp01(local_s / 1.15)
+    let b1 = ui.clamp01((local_s - 1.15) / 0.48)
+    let b2 = ui.clamp01((local_s - 1.63) / 0.32)
 
     let rest_y: f32 = 0.72
-    let y: f32 = if local_s < 1.20 {
-        rest_y + 2.45 * (1.0 - drop_t * drop_t)
-    } else if local_s < 1.70 {
-        let p = 4.0 * b1 * (1.0 - b1)
-        rest_y + 0.46 * p
-    } else if local_s < 2.04 {
-        let p = 4.0 * b2 * (1.0 - b2)
-        rest_y + 0.14 * p
+    let y: f32 = if local_s < 1.15 {
+        rest_y + 2.35 * (1.0 - drop_t * drop_t)
+    } else if local_s < 1.63 {
+        rest_y + 0.42 * 4.0 * b1 * (1.0 - b1)
+    } else if local_s < 1.95 {
+        rest_y + 0.12 * 4.0 * b2 * (1.0 - b2)
     } else {
         rest_y
     }
 
-    let x_slide = if local_s < 1.70 {
-        let u = bloodshot.ease_at(bloodshot.Ease.CircOut, ui.clamp01(local_s / 1.70))
-        -2.32 + 1.14 * u
+    let x_slide = if local_s < 1.65 {
+        let u = bloodshot.ease_at(bloodshot.Ease.CircOut, ui.clamp01(local_s / 1.65))
+        -2.25 + 1.07 * u
     } else {
         -1.18
     }
 
-    let spin_u = bloodshot.ease_at(bloodshot.Ease.ExpoOut, ui.clamp01(local_s / 2.05))
-    let idle_s = if local_s > 2.05 { local_s - 2.05 } else { 0.0 }
-    let yaw_a = 0.45 + 6.85 * spin_u + 0.22 * idle_s
-    let pitch_a = 0.28 + 4.30 * spin_u + 0.05 * std.f32.sin(idle_s * 0.9)
-    let base = bloodshot.Transform3D.at(vec3(x_slide, y, 0.08))
-    base.yaw(yaw_a).pitch(pitch_a)
+    let spin_u = bloodshot.ease_at(bloodshot.Ease.ExpoOut, ui.clamp01(local_s / 1.95))
+    let idle_s = if local_s > 1.95 { local_s - 1.95 } else { 0.0 }
+    let yaw_a = 0.55 + 3.15 * spin_u + 0.18 * idle_s
+    let pitch_a = 0.32 + 2.05 * spin_u + 0.04 * std.f32.sin(idle_s * 0.8)
+    bloodshot.Transform3D.at(vec3(x_slide, y, 0.08)).yaw(yaw_a).pitch(pitch_a)
 }
 
 priv fn act4_camera(local_s: f32) -> bloodshot.Camera3D {
     let u = bloodshot.ease_at(
         bloodshot.Ease.Bezier { x1: 0.32, y1: 0.0, x2: 0.22, y2: 1.0 },
-        ui.clamp01(local_s / 8.5),
+        ui.clamp01(local_s / 7.8),
     )
-    let eye = vec3(-0.32 + 0.46 * u, 2.38 - 0.30 * u, 5.65 - 0.62 * u)
+    let eye = vec3(-0.34 + 0.44 * u, 2.36 - 0.28 * u, 5.65 - 0.58 * u)
     let aim = vec3(0.32, 0.78, 0.0)
     let forward = aim.sub(eye).unit()
     let focus_pt = vec3(-1.18, 0.84, 0.28)
@@ -111,20 +172,24 @@ priv fn act4_camera(local_s: f32) -> bloodshot.Camera3D {
 }
 
 // =============================================================================================
-// Shared Rig (pre-measured typography & 3D geometry handles)
+// Shared Rig (Pre-measured Editorial Serif + Mono Metrics, Audio Envelopes, 3D Handles)
 // =============================================================================================
 
-@derive(Copy)
 pub struct ShowcaseRig {
-    pub tb_kicker: bloodshot.TypeBox
-    pub tb_hero: bloodshot.TypeBox
-    pub tb_h1: bloodshot.TypeBox
-    pub tb_h2: bloodshot.TypeBox
-    pub tb_body: bloodshot.TypeBox
-    pub tb_mono: bloodshot.TypeBox
-    pub tb_log: bloodshot.TypeBox
-    pub tb_small: bloodshot.TypeBox
-    pub tb_stat: bloodshot.TypeBox
+    pub ft_bold: bloodshot.FaceTable
+    pub ft_italic: bloodshot.FaceTable
+    pub tb_mega: bloodshot.TypeBox      // 102 pt Georgia Bold (squeezed to editorial poster)
+    pub tb_big: bloodshot.TypeBox       // 82 pt Georgia Bold
+    pub tb_med_serif: bloodshot.TypeBox // 46 pt Georgia Bold
+    pub tb_italic: bloodshot.TypeBox    // 36 pt Georgia Italic
+    pub tb_num: bloodshot.TypeBox       // 124 pt Georgia Bold (hero numbers)
+    pub tb_kicker: bloodshot.TypeBox    // 12 pt semibold uppercase tracking
+    pub tb_mono: bloodshot.TypeBox      // 13.5 pt tabular mono
+    pub tb_body: bloodshot.TypeBox      // 14.5 pt regular/medium
+    pub tb_small: bloodshot.TypeBox     // 11.5 pt medium
+    pub env_main: Vec<f32>
+    pub env_thorin: Vec<f32>
+    pub env_lyra: Vec<f32>
     pub d20: bloodshot.MeshId
     pub ring: bloodshot.MeshId
     pub sweep: bloodshot.MeshId
@@ -132,1047 +197,912 @@ pub struct ShowcaseRig {
 }
 
 // =============================================================================================
-// Helper Drawing Primitives
+// Editorial Typography & Audio-Reactive Waveform Helpers
 // =============================================================================================
 
-priv fn draw_kicker_header(
-    r: ShowcaseRig,
+priv fn draw_serif_center(
+    ft: bloodshot.FaceTable,
     mut v: ui.View<bloodshot.PreviewMsg>,
     mut stage: bloodshot.Stage,
-    t: u64,
-    shot_start: u64,
-    kicker: str,
-    title: str,
-    accent_color: ui.Color,
+    key: str,
+    text: str,
+    cx: f32,
+    cy: f32,
+    tb: bloodshot.TypeBox,
+    ink: ui.Color,
+    sx: f32,
+    dy: f32,
+    alpha: f32,
 ) {
-    let a = fade_in(t, shot_start, 200)
-    let bar = ui.Rect.new(48.0, 32.0, 3.0, 44.0)
-    let _ = bloodshot.draw_panel(mut v, "hdr_bar", bar, bloodshot.PanelSpec {
-        radius: 1.5, fill: bloodshot.with_alpha(accent_color, a)
+    if alpha <= 0.004 { return }
+    let adv = ft.advance(text, tb.pt)
+    let x = cx - adv * 0.5
+    let y = cy - tb.cap_mid_rel
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {
+        anchor_x: cx, anchor_y: cy, sx, ty: dy, opacity: alpha
     })
-    stage.text(mut v, "hdr_kicker", bloodshot.TextRevealSpec {
-        text: kicker.clone()
-        align_x: .Left(62.0), align_y: .Top(30.0)
-        type_box: r.tb_kicker
-        ink: bloodshot.with_alpha(accent_color, a)
-        reveal: .Instant, t_ns: t
+    ft.draw_text(mut v, mut stage, key, text, bloodshot.TextSpec {
+        x, y, size_pt: tb.pt, ink, loose: 1.0
     })
-    stage.text(mut v, "hdr_title", bloodshot.TextRevealSpec {
-        text: title.clone()
-        align_x: .Left(62.0), align_y: .Top(48.0)
-        type_box: r.tb_h1
-        ink: PAPER
-        reveal: .RollUp {
-            at_ns: shot_start + bloodshot.ms(40)
-            sp: ui.motion.Spring { duration: 0.42, bounce: 0.0 }
-            lift_em: 0.9
-        }
-        t_ns: t
-    })
+    stage.layer_end(v)
 }
 
-priv fn draw_badge(
+priv fn draw_serif_left(
+    ft: bloodshot.FaceTable,
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    text: str,
+    x: f32,
+    cy: f32,
+    tb: bloodshot.TypeBox,
+    ink: ui.Color,
+    sx: f32,
+    dy: f32,
+    alpha: f32,
+) {
+    if alpha <= 0.004 { return }
+    let y = cy - tb.cap_mid_rel
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform {
+        anchor_x: x, anchor_y: cy, sx, ty: dy, opacity: alpha
+    })
+    ft.draw_text(mut v, mut stage, key, text, bloodshot.TextSpec {
+        x, y, size_pt: tb.pt, ink, loose: 1.0
+    })
+    stage.layer_end(v)
+}
+
+/// Draws a Hex-style glowing vertical equalizer waveform driven by real voice RMS amplitude
+/// using smooth rounded Sketch strokes (zero UI-node oscillation or quad overhead).
+priv fn draw_waveform(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    key: str,
+    cx: f32,
+    cy: f32,
+    n_bars: u64,
+    bar_w: f32,
+    gap: f32,
+    max_h: f32,
+    amp: f32,
+    t_s: f32,
+    color: ui.Color,
+    alpha: f32,
+) {
+    if alpha <= 0.004 { return }
+    let sk = bloodshot.Sketch.new()
+    let total_w = n_bars.to_f32() * bar_w + (n_bars - 1).to_f32() * gap
+    let x0 = cx - total_w * 0.5 + bar_w * 0.5
+    let mid = (n_bars - 1).to_f32() * 0.5
+    for i in 0..n_bars {
+        let fi = i.to_f32()
+        let norm = if mid > 0.0 { (fi - mid).abs() / mid } else { 0.0 }
+        let bell = std.f32.exp(-2.6 * norm * norm)
+        let ripple = 0.58 + 0.42 * std.f32.sin(t_s * 11.0 + fi * 0.85) * std.f32.cos(t_s * 6.7 - fi * 0.50)
+        let half_h = 2.0 + 0.5 * max_h * bell * (0.06 + 0.94 * amp * ripple)
+        let bx = x0 + fi * (bar_w + gap)
+        let bar_a = alpha * (0.45 + 0.55 * bell)
+        sk.line(
+            ui.canvas.Pt.new(bx, cy - half_h),
+            ui.canvas.Pt.new(bx, cy + half_h),
+            ui.canvas.StrokeStyle { width: bar_w, ink: bloodshot.with_alpha(color, bar_a), caps: ui.CAP_ROUND },
+        )
+    }
+    v.canvas(key, ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+}
+
+/// Full-bleed blood-red impact slap frame (exact Hex / Blood Browser polarity flip).
+priv fn draw_red_slap(
     r: ShowcaseRig,
     mut v: ui.View<bloodshot.PreviewMsg>,
     mut stage: bloodshot.Stage,
     key: str,
-    rect: ui.Rect,
-    label: str,
-    bg: ui.Color,
-    border: ui.Color,
-    ink: ui.Color,
-    alpha: f32,
+    word: str,
+    top_l: str,
+    top_r: str,
+    bot_l: str,
+    bot_r: str,
+    t: u64,
+    start_ms: u64,
 ) {
-    if alpha <= 0.005 { return }
-    let _ = bloodshot.draw_pill(mut v, "${key}_bg", rect, bloodshot.PillSpec {
-        fill: bloodshot.with_alpha(bg, bg.a * alpha)
-        border: bloodshot.with_alpha(border, border.a * alpha)
-        border_w: 1.0
-    })
-    stage.text(mut v, "${key}_txt", bloodshot.TextRevealSpec {
-        text: label.clone()
-        align_x: .Center(rect.x + rect.w * 0.5)
-        align_y: .CapCenter(rect.y + rect.h * 0.5)
-        type_box: r.tb_small
-        ink: bloodshot.with_alpha(ink, alpha)
-        reveal: .Instant
-        t_ns: 0u64
-    })
-}
-
-// =============================================================================================
-// ACT 1A (0.0 s - 5.5 s): Pure-Blood Core on Unsupported Raspberry Pi 4
-// =============================================================================================
-
-priv fn draw_act1a(
-    r: ShowcaseRig,
-    sample: bloodshot.Sample,
-    mut stage: bloodshot.Stage,
-    mut v: ui.View<bloodshot.PreviewMsg>,
-) {
-    let t = sample.t_ns
-    let g = clock()
-    let now = bloodshot.secs(t)
-
-    // Subtle crimson-in-obsidian InkWater backdrop with ripple at beat 1 (title impact).
-    let wave = bloodshot.gpu.InkPulse.fired(480.0, 175.0, g.beat_s(1).to_f32(), now, 0.72)
-    let water = bloodshot.gpu.InkWater.new()
-        .with_ground(BG_INK)
-        .with_drop(480.0, 175.0)
-        .with_pulse(0, wave)
-    stage.ink_water(stage.canvas, water, now)
-
-    // Top kicker
-    let kick_a = fade_in(t, bloodshot.ms(80), 260)
-    stage.text(mut v, "a1_kicker", bloodshot.TextRevealSpec {
-        text: "PURE-BLOOD VOICE ENGINE  ·  BUILT IN BLOOD"
-        align_x: .Center(480.0), align_y: .Top(82.0)
-        type_box: r.tb_kicker
-        ink: bloodshot.with_alpha(CRIMSON, kick_a)
-        reveal: .Instant, t_ns: t
-    })
-
-    // Hero kinetic title at beat 1
-    stage.text(mut v, "a1_hero", bloodshot.TextRevealSpec {
-        text: "BLOOD-SCRIBE"
-        align_x: .Center(480.0), align_y: .Top(116.0)
-        type_box: r.tb_hero
-        ink: PAPER
-        reveal: .KerningSnap {
-            at_ns: g.beat_ns(1)
-            dur_ns: bloodshot.ms(520)
-            spread_em: 0.22
-            hot: CRIMSON
-        }
-        accent: bloodshot.RevealAccent.flash(g.beat_ns(1) + bloodshot.ms(460), AMBER, bloodshot.ms(420))
-        t_ns: t
-    })
-
-    // Subtitle at beat 3
-    stage.text(mut v, "a1_sub", bloodshot.TextRevealSpec {
-        text: "Standalone multi-speaker voice transcription — compiled natively to ARM64"
-        align_x: .Center(480.0), align_y: .Top(210.0)
-        type_box: r.tb_h2
-        ink: TEXT_MAIN
-        reveal: .RollUp {
-            at_ns: g.beat_ns(3)
-            sp: ui.motion.Spring { duration: 0.44, bounce: 0.0 }
-            lift_em: 0.85
-        }
-        t_ns: t
-    })
-
-    // Sculpted Pi 4 Hardware Challenge Card (enters at beat 5)
-    let card_a = fade_in(t, g.beat_ns(5), 260)
-    if card_a > 0.005 {
-        stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-        let card_r = ui.Rect.new(76.0, 274.0, 808.0, 204.0)
-        stage.surface(card_r, bloodshot.gpu.Surface.sculpted(14.0).lifted(14.0), card_a)
-        let _ = bloodshot.draw_panel(mut v, "a1_card_bdr", card_r, bloodshot.PanelSpec {
-            radius: 14.0, border: bloodshot.with_alpha(CARD_BORDER, card_a), border_w: 1.0
+    let root_st = v.style(ui.Style { bg: .Some(BLOOD_BG) })
+    v.stack("${key}_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+            log_contrast: 1.04
+            bloom_threshold: 1.6
+            bloom_intensity: 0.02
+            vignette: 0.22
+            grain: 0.022
+        })
+        let a = fade_in(t, start_ms, 95)
+        let sp = bloodshot.spring01(t, bloodshot.ms(start_ms), ui.motion.Spring { duration: 0.34, bounce: 0.06 })
+        let dy = (1.0 - sp) * 18.0
+        // Crisp editorial top & bottom hairlines (exact Hex aesthetic)
+        let _ = bloodshot.draw_panel(mut v, "${key}_tr", ui.Rect.new(48.0, 50.0, 864.0, 1.5), bloodshot.PanelSpec {
+            fill: bloodshot.with_alpha(INK_DARK, 0.72 * a)
+        })
+        let _ = bloodshot.draw_panel(mut v, "${key}_br", ui.Rect.new(48.0, 488.0, 864.0, 1.5), bloodshot.PanelSpec {
+            fill: bloodshot.with_alpha(INK_DARK, 0.72 * a)
+        })
+        stage.text(mut v, "${key}_tl", bloodshot.TextRevealSpec {
+            text: top_l.clone(), align_x: .Left(48.0), align_y: .Top(28.0)
+            type_box: r.tb_small, ink: INK_DARK, reveal: .Instant, t_ns: t
+        })
+        stage.text(mut v, "${key}_tr_t", bloodshot.TextRevealSpec {
+            text: top_r.clone(), align_x: .Right(912.0), align_y: .Top(28.0)
+            type_box: r.tb_small, ink: INK_DARK, reveal: .Instant, t_ns: t
+        })
+        stage.text(mut v, "${key}_bl", bloodshot.TextRevealSpec {
+            text: bot_l.clone(), align_x: .Left(48.0), align_y: .Top(498.0)
+            type_box: r.tb_small, ink: INK_DARK, reveal: .Instant, t_ns: t
+        })
+        stage.text(mut v, "${key}_br_t", bloodshot.TextRevealSpec {
+            text: bot_r.clone(), align_x: .Right(912.0), align_y: .Top(498.0)
+            type_box: r.tb_small, ink: INK_DARK, reveal: .Instant, t_ns: t
         })
 
-        stage.text(mut v, "a1_hw_kicker", bloodshot.TextRevealSpec {
-            text: "LIVE TARGET HARDWARE  ·  OFFICIALLY UNSUPPORTED BY DEFAULT ARM64"
-            align_x: .Left(108.0), align_y: .Top(296.0)
-            type_box: r.tb_kicker
-            ink: bloodshot.with_alpha(AMBER, card_a)
-            reveal: .Instant, t_ns: t
+        // Massive condensed black serif centerpiece (step down to tb_big for >12-char titles so pre-scale stays inside 960pt)
+        let hero_tb = if word.len > 12 { r.tb_big } else { r.tb_mega }
+        draw_serif_center(r.ft_bold, mut v, mut stage, "${key}_w", word, 480.0, 266.0, hero_tb, INK_DARK, 0.78, dy, a)
+        // Short bold underline below centerpiece
+        let _ = bloodshot.draw_panel(mut v, "${key}_u", ui.Rect.new(416.0, 344.0, 128.0, 3.0), bloodshot.PanelSpec {
+            fill: bloodshot.with_alpha(INK_DARK, a)
         })
-
-        stage.text(mut v, "a1_hw_title", bloodshot.TextRevealSpec {
-            text: "Raspberry Pi 4  ·  Cortex-A72 (ARMv8.0-A)"
-            align_x: .Left(108.0), align_y: .Top(320.0)
-            type_box: r.tb_h1
-            ink: bloodshot.with_alpha(PAPER, card_a)
-            reveal: .Instant, t_ns: t
-        })
-
-        stage.text(mut v, "a1_hw_spec", bloodshot.TextRevealSpec {
-            text: "No LSE atomics   ·   No sdot matrix ops   ·   No NPU   ·   No GPU"
-            align_x: .Left(108.0), align_y: .Top(356.0)
-            type_box: r.tb_body
-            ink: bloodshot.with_alpha(TEXT_MUTED, card_a)
-            reveal: .Instant, t_ns: t
-        })
-
-        // Red SIGILL pill at beat 6
-        let red_a = fade_in(t, g.beat_ns(6), 180)
-        draw_badge(
-            r, mut v, mut stage, "a1_sigill",
-            ui.Rect.new(108.0, 404.0, 296.0, 38.0),
-            "DEFAULT BUILD  ->  SIGILL (exit 132)",
-            CRIMSON_BG, CRIMSON, CRIMSON, red_a,
-        )
-
-        // Emerald BLOOD_CPU=generic pill at beat 8
-        let ok_a = fade_in(t, g.beat_ns(8), 200)
-        if ok_a > 0.005 {
-            let sk = bloodshot.Sketch.new()
-            let st_arr = ui.canvas.StrokeStyle { width: 2.0, ink: bloodshot.with_alpha(EMERALD, ok_a), caps: ui.CAP_ROUND }
-            sk.line(ui.canvas.Pt.new(416.0, 423.0), ui.canvas.Pt.new(450.0, 423.0), st_arr)
-            sk.line(ui.canvas.Pt.new(442.0, 417.0), ui.canvas.Pt.new(450.0, 423.0), st_arr)
-            sk.line(ui.canvas.Pt.new(442.0, 429.0), ui.canvas.Pt.new(450.0, 423.0), st_arr)
-            v.canvas("a1_arrow", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
-        }
-        draw_badge(
-            r, mut v, mut stage, "a1_generic",
-            ui.Rect.new(462.0, 404.0, 390.0, 38.0),
-            "BLOOD_CPU=generic  ·  SDOT=false  ->  LIVE ON PI 4",
-            EMERALD_BG, EMERALD, EMERALD, ok_a,
-        )
-        stage.layer_end(v)
     }
 }
 
 // =============================================================================================
-// ACT 1B (5.5 s - 12.0 s): Five-Seam Pure-Blood Pipeline & Footprint Telemetry
+// SHOT 1 (0.00s - 5.35s): Cold Open — Live Glowing Crimson Waveform Dancing to Real Voice
 // =============================================================================================
 
-priv fn draw_act1b(
+priv fn draw_shot_cold_open(
     r: ShowcaseRig,
     sample: bloodshot.Sample,
     mut stage: bloodshot.Stage,
     mut v: ui.View<bloodshot.PreviewMsg>,
 ) {
     let t = sample.t_ns
-    let g = clock()
-    let start = g.beat_ns(CUT_1B_BEAT)
-    let local_s = bloodshot.secs(t - start)
+    let t_s = bloodshot.secs(t)
+    let amp = sample_env(r.env_main.view_of(), sample.frame)
 
-    let root_st = v.style(ui.Style { bg: .Some(BG_INK) })
-    v.stack("a1b_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
-        draw_kicker_header(
-            r, mut v, mut stage, t, start,
-            "CORE ENGINE ARCHITECTURE  ·  DISCORD-AGNOSTIC",
-            "Five Blood Seams. Zero External ML Runtimes.",
-            CRIMSON,
-        )
+    let root_st = v.style(ui.Style { bg: .Some(VOID) })
+    v.stack("s1_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
 
-        // Pipeline diagram: 5 nodes across x = 48..912, y = 148..258
-        let titles: [str; 5] = ["1. Ingest", "2. libopus FFI", "3. Segmenter", "4. blood-stt", "5. Markdown"]
-        let subs: [str; 5] = ["TCP Opus / PCM", "48 -> 16 kHz", "Per-speaker VAD", "Pure-Blood ASR", "YAML + Turns"]
-        let accents: [ui.Color; 5] = [SKY, AMBER, AMBER, CRIMSON, EMERALD]
+        // Ambient crimson InkWater breathing behind the waveform
+        let wave = bloodshot.gpu.InkPulse.fired(480.0, 260.0, 0.30, t_s, 0.65)
+        let water = bloodshot.gpu.InkWater.new().with_ground(VOID).with_drop(480.0, 260.0).with_pulse(0, wave)
+        stage.ink_water(stage.canvas, water, t_s)
 
-        let node_w: f32 = 152.0
-        let node_h: f32 = 104.0
-        let gap: f32 = 26.0
-        let x0: f32 = 48.0
-        let y0: f32 = 146.0
+        let wa = fade_in(t, 120, 260)
+        // Live 29-bar glowing red audio waveform (Hex opening energy!)
+        draw_waveform(mut v, "s1_wf", 480.0, 250.0, 29, 7.0, 6.0, 152.0, amp, t_s, BLOOD_GLOW, wa)
 
-        // Connecting rails + animated packet comets
-        let sk = bloodshot.Sketch.new()
-        let rail_a = fade_in(t, start + bloodshot.ms(220), 260)
-        for i in 0..4 {
-            let ax = x0 + i.to_f32() * (node_w + gap) + node_w
-            let bx = ax + gap
-            let cy = y0 + node_h * 0.5
-            let p0 = ui.canvas.Pt.new(ax, cy)
-            let p1 = ui.canvas.Pt.new(bx, cy)
-            let ctrl = ui.canvas.Pt.mid(p0, p1)
-            sk.line(p0, p1, ui.canvas.StrokeStyle {
-                width: 2.0, ink: bloodshot.with_alpha(RULE_DIM, rail_a), caps: ui.CAP_ROUND
-            })
-            // Flowing pulse traveling across all 4 links cyclically
-            let phase = bloodshot.fract01(local_s * 0.58 - i.to_f32() * 0.22)
-            let head = ui.clamp01(phase * 1.45)
-            let tail = ui.clamp01(head - 0.55)
-            if head > tail + 0.02 && rail_a > 0.1 {
-                sk.pulse(p0, ctrl, p1, bloodshot.PulseSpec {
-                    start: tail, end: head, feather_px: 14.0
-                    stroke: ui.canvas.StrokeStyle { width: 3.2, ink: bloodshot.with_alpha(accents[i + 1], rail_a), caps: ui.CAP_ROUND }
-                })
-            }
-        }
-        v.canvas("a1b_rails", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+        // Subtle glowing horizon hairline underneath
+        let _ = bloodshot.draw_panel(mut v, "s1_hr", ui.Rect.new(260.0, 352.0, 440.0, 1.5), bloodshot.PanelSpec {
+            fill: bloodshot.with_alpha(BLOOD_GLOW, 0.65 * wa)
+        })
 
-        for i in 0..5 {
-            let na = fade_in(t, start + bloodshot.ms(120 + i * 110), 200)
-            if na > 0.005 {
-                stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-                let nx = x0 + i.to_f32() * (node_w + gap)
-                let nr = ui.Rect.new(nx, y0, node_w, node_h)
-                stage.surface(nr, bloodshot.gpu.Surface.sculpted(12.0).lifted(10.0), na)
-                let bdr = if i == 3 { CRIMSON } else { CARD_BORDER }
-                let _ = bloodshot.draw_panel(mut v, "pipe_b$i", nr, bloodshot.PanelSpec {
-                    radius: 12.0, border: bloodshot.with_alpha(bdr, na), border_w: if i == 3 { 1.5 } else { 1.0 }
-                })
-                // Top accent bar inside each node
-                let _ = bloodshot.draw_panel(mut v, "pipe_t$i", ui.Rect.new(nx + 14.0, y0 + 12.0, 34.0, 3.0), bloodshot.PanelSpec {
-                    radius: 1.5, fill: bloodshot.with_alpha(accents[i], na)
-                })
-                stage.text(mut v, "pipe_h$i", bloodshot.TextRevealSpec {
-                    text: titles[i].clone()
-                    align_x: .Left(nx + 14.0), align_y: .Top(y0 + 28.0)
-                    type_box: r.tb_h2
-                    ink: bloodshot.with_alpha(PAPER, na)
-                    reveal: .Instant, t_ns: t
-                })
-                stage.text(mut v, "pipe_s$i", bloodshot.TextRevealSpec {
-                    text: subs[i].clone()
-                    align_x: .Left(nx + 14.0), align_y: .Top(y0 + 62.0)
-                    type_box: r.tb_small
-                    ink: bloodshot.with_alpha(TEXT_MUTED, na)
-                    reveal: .Instant, t_ns: t
-                })
-                stage.layer_end(v)
-            }
-        }
-
-        // Bottom 4 Footprint Telemetry Cards (beats 15, 16, 17, 18)
-        let stat_vals: [str; 4] = ["1.7 MB", "31 MB", "0", "0"]
-        let stat_lbls: [str; 4] = ["Native ARM64 ELF", "TinyASR + 1.9 MB VAD", "Python / PyTorch / Cloud", "std.Unsafe Blocks"]
-        let stat_subs: [str; 4] = ["All 5 STT engines inside", "Apache-2.0, SHA-256 verified", "100% on-device Pi 4", "Memory-safe Blood core"]
-        let stat_cols: [ui.Color; 4] = [PAPER, AMBER, EMERALD, CRIMSON]
-
-        let sw: f32 = 204.0
-        let sh: f32 = 166.0
-        let sgap: f32 = 16.0
-        let sy: f32 = 308.0
-        for i in 0..4 {
-            let cue = g.beat_ns(15 + i)
-            let sa = fade_in(t, cue, 220)
-            if sa > 0.005 {
-                stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-                let sx = 48.0 + i.to_f32() * (sw + sgap)
-                let sr = ui.Rect.new(sx, sy, sw, sh)
-                stage.surface(sr, bloodshot.gpu.Surface.sculpted(12.0).lifted(10.0), sa)
-                let _ = bloodshot.draw_panel(mut v, "stat_b$i", sr, bloodshot.PanelSpec {
-                    radius: 12.0, border: bloodshot.with_alpha(CARD_BORDER, sa), border_w: 1.0
-                })
-                stage.text(mut v, "stat_v$i", bloodshot.TextRevealSpec {
-                    text: stat_vals[i].clone()
-                    align_x: .Left(sx + 18.0), align_y: .Top(sy + 24.0)
-                    type_box: r.tb_stat
-                    ink: bloodshot.with_alpha(stat_cols[i], sa)
-                    reveal: .SpringPop {
-                        at_ns: cue, sp: ui.motion.Spring { duration: 0.36, bounce: 0.08 }
-                        lift_pt: 14.0, hot: PAPER
-                    }
-                    t_ns: t
-                })
-                stage.text(mut v, "stat_l$i", bloodshot.TextRevealSpec {
-                    text: stat_lbls[i].clone()
-                    align_x: .Left(sx + 18.0), align_y: .Top(sy + 86.0)
-                    type_box: r.tb_body
-                    ink: bloodshot.with_alpha(TEXT_MAIN, sa)
-                    reveal: .Instant, t_ns: t
-                })
-                stage.text(mut v, "stat_s$i", bloodshot.TextRevealSpec {
-                    text: stat_subs[i].clone()
-                    align_x: .Left(sx + 18.0), align_y: .Top(sy + 118.0)
-                    type_box: r.tb_small
-                    ink: bloodshot.with_alpha(TEXT_MUTED, sa)
-                    reveal: .Instant, t_ns: t
-                })
-                stage.layer_end(v)
-            }
+        // Crisp 3-word thematic anchor synchronized to "Dungeons and Dragons" -> "Raspberry Pi 4"
+        let a_dnd = fade_in(t, 700, 240)
+        let a_pi = fade_in(t, 3000, 240)
+        stage.text(mut v, "s1_l1", bloodshot.TextRevealSpec {
+            text: "D&D TABLETOP VOICE"
+            align_x: .Center(480.0), align_y: .Top(374.0)
+            type_box: r.tb_kicker
+            ink: bloodshot.with_alpha(PAPER, a_dnd)
+            reveal: .Instant, t_ns: t
+        })
+        if a_pi > 0.005 {
+            draw_serif_center(
+                r.ft_bold, mut v, mut stage, "s1_l2", "RASPBERRY PI 4", 480.0, 428.0,
+                r.tb_med_serif, BLOOD_GLOW, 0.84, (1.0 - a_pi) * 10.0, a_pi,
+            )
         }
     }
 }
 
 // =============================================================================================
-// ACT 2 (12.0 s - 21.5 s): Built-in Formal Verification (Blood pkg/verify)
+// SHOT 2 (5.35s - 8.00s): Rapid-Fire 3-Beat Slams — NO GPU. / NO NPU. / NO CLOUD.
 // =============================================================================================
 
-priv fn draw_act2(
+priv fn draw_shot_three_nos(
     r: ShowcaseRig,
     sample: bloodshot.Sample,
     mut stage: bloodshot.Stage,
     mut v: ui.View<bloodshot.PreviewMsg>,
 ) {
     let t = sample.t_ns
-    let g = clock()
-    let start = g.beat_ns(CUT_2_BEAT)
+    let t_s = bloodshot.secs(t)
+    let amp = sample_env(r.env_main.view_of(), sample.frame)
 
-    let root_st = v.style(ui.Style { bg: .Some(BG_INK) })
-    v.stack("a2_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
-        draw_kicker_header(
-            r, mut v, mut stage, t, start,
-            "FORMALLY VERIFIED IN BLOOD  ·  PKG/VERIFY",
-            "State-Space Proofs Checked Directly Against Production Code",
-            EMERALD,
+    let root_st = v.style(ui.Style { bg: .Some(VOID) })
+    v.stack("s2_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
+
+        // Exact bursts inside vo_01b (starts 5350ms): +20ms, +900ms, +1780ms
+        let a1 = fade_in(t, 5350, 110)
+        let a2 = fade_in(t, 6230, 110)
+        let a3 = fade_in(t, 7110, 110)
+
+        let sp1 = bloodshot.spring01(t, bloodshot.ms(5350), ui.motion.Spring { duration: 0.28, bounce: 0.04 })
+        let sp2 = bloodshot.spring01(t, bloodshot.ms(6230), ui.motion.Spring { duration: 0.28, bounce: 0.04 })
+        let sp3 = bloodshot.spring01(t, bloodshot.ms(7110), ui.motion.Spring { duration: 0.28, bounce: 0.04 })
+
+        draw_serif_center(r.ft_bold, mut v, mut stage, "no1", "NO GPU.", 480.0, 134.0, r.tb_big, PAPER, 0.80, (1.0 - sp1) * 18.0, a1)
+        if a2 > 0.005 {
+            draw_serif_center(r.ft_bold, mut v, mut stage, "no2", "NO NPU.", 480.0, 260.0, r.tb_big, PAPER, 0.80, (1.0 - sp2) * 18.0, a2)
+        }
+        if a3 > 0.005 {
+            draw_serif_center(r.ft_bold, mut v, mut stage, "no3", "NO CLOUD.", 480.0, 386.0, r.tb_big, BLOOD_GLOW, 0.80, (1.0 - sp3) * 18.0, a3)
+        }
+
+        // Subtle live waveform underline at bottom
+        draw_waveform(mut v, "s2_wf", 480.0, 486.0, 21, 5.0, 5.0, 26.0, amp, t_s, BLOOD_SOFT, a1 * 0.85)
+    }
+}
+
+// =============================================================================================
+// SHOT 3A (8.00s - 9.24s) & 3B (9.24s - 11.35s): "One problem." -> UNSUPPORTED.
+// =============================================================================================
+
+priv fn draw_shot_problem_and_slap(
+    r: ShowcaseRig,
+    sample: bloodshot.Sample,
+    mut stage: bloodshot.Stage,
+    mut v: ui.View<bloodshot.PreviewMsg>,
+) {
+    let t = sample.t_ns
+    if t < bloodshot.ms(T_SLAP_UNSUP) {
+        let root_st = v.style(ui.Style { bg: .Some(VOID) })
+        v.stack("s3a_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
+            let a = fade_in(t, T_VO_02A, 140)
+            draw_serif_center(r.ft_bold, mut v, mut stage, "s3a_txt", "ONE PROBLEM.", 480.0, 265.0, r.tb_big, PAPER, 0.80, (1.0 - a) * 12.0, a)
+        }
+    } else {
+        draw_red_slap(
+            r, mut v, mut stage, "slap_unsup", "UNSUPPORTED.",
+            "RASPBERRY PI 4", "CORTEX-A72 · ARMv8.0-A",
+            "NO LSE ATOMICS", "NO SDOT MATRIX OPS",
+            t, T_SLAP_UNSUP,
         )
+    }
+}
 
-        // Left pane: Animated UtteranceSegmenter Statechart
-        let pane_a = fade_in(t, start + bloodshot.ms(100), 220)
-        stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-        let left_r = ui.Rect.new(48.0, 120.0, 368.0, 372.0)
-        stage.surface(left_r, bloodshot.gpu.Surface.sculpted(14.0).lifted(12.0), pane_a)
-        let _ = bloodshot.draw_panel(mut v, "a2_left_bdr", left_r, bloodshot.PanelSpec {
-            radius: 14.0, border: bloodshot.with_alpha(CARD_BORDER, pane_a), border_w: 1.0
+// =============================================================================================
+// SHOT 4 (11.35s - 14.75s): Crash — SIGILL · EXIT 132
+// =============================================================================================
+
+priv fn draw_shot_sigill(
+    r: ShowcaseRig,
+    sample: bloodshot.Sample,
+    mut stage: bloodshot.Stage,
+    mut v: ui.View<bloodshot.PreviewMsg>,
+) {
+    let t = sample.t_ns
+    let root_st = v.style(ui.Style { bg: .Some(VOID) })
+    v.stack("s4_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
+
+        let a_pre = fade_in(t, T_VO_02B, 140)
+        // Burst 2 ("Illegal instruction.") hits at 11350 + 1960 = 13310 ms!
+        let a_hit = fade_in(t, 13250, 110)
+        let sp_hit = bloodshot.spring01(t, bloodshot.ms(13250), ui.motion.Spring { duration: 0.34, bounce: 0.08 })
+
+        // Top-left technical header (Hex grid chrome)
+        let _ = bloodshot.draw_panel(mut v, "s4_bar", ui.Rect.new(48.0, 56.0, 864.0, 1.0), bloodshot.PanelSpec {
+            fill: bloodshot.with_alpha(RULE_RED, a_pre)
+        })
+        stage.text(mut v, "s4_k1", bloodshot.TextRevealSpec {
+            text: "DEFAULT LINUX-ARM64 BUILD  ·  551 LSE INSTRUCTIONS"
+            align_x: .Left(48.0), align_y: .Top(34.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(BLOOD_SOFT, a_pre), reveal: .Instant, t_ns: t
         })
 
-        stage.text(mut v, "a2_fsm_k", bloodshot.TextRevealSpec {
-            text: "UTTERANCESEGMENTER  ·  SPEC.CONFORM"
-            align_x: .Left(70.0), align_y: .Top(138.0)
-            type_box: r.tb_kicker
-            ink: bloodshot.with_alpha(TEXT_MUTED, pane_a)
-            reveal: .Instant, t_ns: t
+        // Animated red fracture line slashing across the frame at 13.25s
+        let slash_u = bloodshot.ease_at(bloodshot.Ease.ExpoOut, bloodshot.ramp(t, bloodshot.ms(13250), bloodshot.ms(320)))
+        if slash_u > 0.01 {
+            let _ = bloodshot.draw_panel(mut v, "s4_slash", ui.Rect.new(48.0, 268.0, 864.0 * slash_u, 2.5), bloodshot.PanelSpec {
+                fill: bloodshot.with_alpha(BLOOD_GLOW, a_hit)
+            })
+        }
+
+        // Before impact: "CRASHED." -> On exact declared cut 13250ms: massive "SIGILL" + "EXIT 132"
+        if t < bloodshot.ms(13250) {
+            draw_serif_center(r.ft_bold, mut v, mut stage, "s4_cr", "CRASHED.", 480.0, 250.0, r.tb_mega, PAPER, 0.78, (1.0 - a_pre) * 16.0, a_pre)
+        } else {
+            draw_serif_center(r.ft_bold, mut v, mut stage, "s4_sig", "SIGILL", 480.0, 206.0, r.tb_mega, BLOOD_GLOW, 0.78, (1.0 - sp_hit) * 20.0, a_hit)
+            draw_serif_center(r.ft_italic, mut v, mut stage, "s4_132", "EXIT 132  ·  ILLEGAL INSTRUCTION", 480.0, 344.0, r.tb_italic, PAPER, 0.88, (1.0 - sp_hit) * 12.0, a_hit)
+        }
+    }
+}
+
+// =============================================================================================
+// SHOT 5 (14.75s - 18.70s): BLOOD_CPU=generic -> NO MATRIX OPS -> NO PYTHON
+// =============================================================================================
+
+priv fn draw_shot_generic_flip(
+    r: ShowcaseRig,
+    sample: bloodshot.Sample,
+    mut stage: bloodshot.Stage,
+    mut v: ui.View<bloodshot.PreviewMsg>,
+) {
+    let t = sample.t_ns
+    let root_st = v.style(ui.Style { bg: .Some(VOID) })
+    v.stack("s5_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
+
+        // Exact bursts inside vo_03a (14750ms): +40ms (generic), +1640ms (no matrix ops), +2940ms (no python)
+        let a_gen = fade_in(t, 14750, 140)
+        let a_sdot = fade_in(t, 16350, 130)
+        let a_py = fade_in(t, 17650, 130)
+
+        let sp_g = bloodshot.spring01(t, bloodshot.ms(14750), ui.motion.Spring { duration: 0.36, bounce: 0.04 })
+
+        stage.text(mut v, "s5_k", bloodshot.TextRevealSpec {
+            text: "COMPILE TARGET  ·  ARMv8.0-A CLEAN"
+            align_x: .Center(480.0), align_y: .Top(108.0)
+            type_box: r.tb_kicker, ink: bloodshot.with_alpha(GOLD, a_gen), reveal: .Instant, t_ns: t
         })
 
-        // Determine active state & fault window (beats 32..36 show injected bug caught)
-        let drift_in = fade_in(t, g.beat_ns(32), 180)
-        let drift_out = fade_in(t, g.beat_ns(36), 220)
-        let fault_k = ui.clamp01(drift_in - drift_out)
-        let proved_k = fade_in(t, g.beat_ns(36), 240)
-
-        // Draw 3 state nodes stacked vertically: Idle -> Collecting -> Ended
-        let state_y: [f32; 3] = [180.0, 276.0, 372.0]
-        let state_names: [str; 3] = ["Idle", "Collecting", "Ended"]
-        let state_descs: [str; 3] = [
-            "0 pending PCM frames"
-            "Per-speaker VAD + 30s split"
-            "Flushed -> EmptyBuffer"
-        ]
-
-        let sk = bloodshot.Sketch.new()
-        let arr_col = bloodshot.with_alpha(RULE_DIM, pane_a)
-        let st_line = ui.canvas.StrokeStyle { width: 2.0, ink: arr_col, caps: ui.CAP_ROUND }
-        // Idle -> Collecting
-        sk.line(ui.canvas.Pt.new(232.0, 238.0), ui.canvas.Pt.new(232.0, 274.0), st_line)
-        // Collecting -> Ended
-        sk.line(ui.canvas.Pt.new(232.0, 334.0), ui.canvas.Pt.new(232.0, 370.0), st_line)
-        // Flush loop arc on right side of Collecting
-        let loop_ink = bloodshot.mix_color(SKY, CRIMSON, fault_k)
-        let loop_final = bloodshot.mix_color(loop_ink, EMERALD, proved_k)
-        sk.bezier(
-            ui.canvas.Pt.new(354.0, 294.0),
-            ui.canvas.Pt.new(396.0, 306.0),
-            ui.canvas.Pt.new(354.0, 320.0),
-            ui.canvas.StrokeStyle { width: 2.2, ink: bloodshot.with_alpha(loop_final, pane_a), caps: ui.CAP_ROUND },
-        )
-        v.canvas("a2_fsm_lines", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
-
-        for i in 0..3 {
-            let sy = state_y[i]
-            let nr = ui.Rect.new(100.0, sy, 254.0, 58.0)
-            let bdr_col: ui.Color = if i == 1 {
-                bloodshot.mix_color(bloodshot.mix_color(SKY, CRIMSON, fault_k), EMERALD, proved_k)
-            } else if i == 2 && proved_k > 0.05 {
-                bloodshot.mix_color(CARD_BORDER, EMERALD, proved_k)
-            } else {
-                CARD_BORDER
-            }
-            let bg_col: ui.Color = if i == 1 && fault_k > 0.05 {
-                bloodshot.mix_color(CARD_DARK, CRIMSON_BG, fault_k * 0.85)
-            } else if proved_k > 0.05 && i >= 1 {
-                bloodshot.mix_color(CARD_DARK, EMERALD_BG, proved_k * 0.45)
-            } else {
-                CARD_DARK
-            }
-            let _ = bloodshot.draw_panel(mut v, "fsm_n$i", nr, bloodshot.PanelSpec {
-                radius: 10.0
-                fill: bloodshot.with_alpha(bg_col, pane_a)
-                border: bloodshot.with_alpha(bdr_col, pane_a)
-                border_w: if i == 1 { 1.6 } else { 1.0 }
-            })
-            stage.text(mut v, "fsm_t$i", bloodshot.TextRevealSpec {
-                text: state_names[i].clone()
-                align_x: .Left(118.0), align_y: .Top(sy + 10.0)
-                type_box: r.tb_h2
-                ink: bloodshot.with_alpha(PAPER, pane_a)
-                reveal: .Instant, t_ns: t
-            })
-            stage.text(mut v, "fsm_d$i", bloodshot.TextRevealSpec {
-                text: state_descs[i].clone()
-                align_x: .Left(118.0), align_y: .Top(sy + 34.0)
-                type_box: r.tb_small
-                ink: bloodshot.with_alpha(TEXT_MUTED, pane_a)
-                reveal: .Instant, t_ns: t
-            })
-        }
-
-        // Status badge at bottom of statechart pane
-        if fault_k > 0.05 {
-            draw_badge(
-                r, mut v, mut stage, "a2_drift_pill",
-                ui.Rect.new(84.0, 444.0, 296.0, 32.0),
-                "BUG INJECTED  ->  conform.drift CAUGHT",
-                CRIMSON_BG, CRIMSON, CRIMSON, fault_k,
-            )
-        }
-        if proved_k > 0.05 {
-            draw_badge(
-                r, mut v, mut stage, "a2_ok_pill",
-                ui.Rect.new(84.0, 444.0, 296.0, 32.0),
-                "PROOF.PROVED  ·  34 / 34 PASS",
-                EMERALD_BG, EMERALD, EMERALD, proved_k,
-            )
-        }
+        // Big crisp command centerpiece
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform {
+            anchor_x: 480.0, anchor_y: 196.0, ty: (1.0 - sp_g) * 14.0, opacity: a_gen
+        })
+        let _ = bloodshot.draw_panel(mut v, "s5_box", ui.Rect.new(112.0, 152.0, 736.0, 88.0), bloodshot.PanelSpec {
+            radius: 10.0
+            fill: ui.Color.srgb(24u8, 12u8, 14u8, 0.94)
+            border: BLOOD_GLOW
+            border_w: 1.8
+        })
+        let cmd_txt = "BLOOD_CPU=generic  SDOT=false"
+        let cmd_w = r.ft_bold.advance(cmd_txt, 34.0)
+        r.ft_bold.draw_text(mut v, mut stage, "s5_cmd", cmd_txt, bloodshot.TextSpec {
+            x: 480.0 - cmd_w * 0.5, y: 174.0, size_pt: 34.0, ink: PAPER, loose: 1.0
+        })
         stage.layer_end(v)
 
-        // Right pane: Sculpted Formal Verification Console (lint-clean smooth fades, zero pop-in)
-        stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-        let term_r = ui.Rect.new(436.0, 120.0, 476.0, 372.0)
-        stage.surface(term_r, bloodshot.gpu.Surface.sculpted(14.0).lifted(12.0), pane_a)
-        let _ = bloodshot.draw_panel(mut v, "a2_term_bdr", term_r, bloodshot.PanelSpec {
-            radius: 14.0, border: bloodshot.with_alpha(CARD_BORDER, pane_a), border_w: 1.0
+        // Two punch beats below synchronized to "No matrix ops." and "No Python."
+        if a_sdot > 0.005 {
+            draw_serif_left(r.ft_bold, mut v, mut stage, "s5_b1", "0 MATRIX OPS", 148.0, 344.0, r.tb_med_serif, BLOOD_GLOW, 0.84, (1.0 - a_sdot) * 12.0, a_sdot)
+        }
+        if a_py > 0.005 {
+            draw_serif_left(r.ft_bold, mut v, mut stage, "s5_b2", "0 PYTHON", 564.0, 344.0, r.tb_med_serif, EMERALD, 0.84, (1.0 - a_py) * 12.0, a_py)
+        }
+
+        // Bottom rule + live status
+        let _ = bloodshot.draw_panel(mut v, "s5_r", ui.Rect.new(136.0, 424.0, 688.0, 1.5), bloodshot.PanelSpec {
+            fill: bloodshot.with_alpha(RULE_RED, a_gen)
         })
-        let _ = bloodshot.draw_panel(mut v, "a2_term_hdr", ui.Rect.new(437.0, 121.0, 474.0, 32.0), bloodshot.PanelSpec {
-            radius: 13.0, fill: bloodshot.with_alpha(ui.Color.srgb(24u8, 28u8, 36u8, 1.0), pane_a)
+        stage.text(mut v, "s5_sub", bloodshot.TextRevealSpec {
+            text: "0 UNGUARDED LSE   ·   0 PYTORCH   ·   0 STD.UNSAFE   ·   100% PURE BLOOD"
+            align_x: .Center(480.0), align_y: .Top(446.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(MUTED, a_gen), reveal: .Instant, t_ns: t
         })
-        let _ = bloodshot.draw_panel(mut v, "a2_term_rule", ui.Rect.new(437.0, 152.0, 474.0, 1.0), bloodshot.PanelSpec {
-            fill: bloodshot.with_alpha(RULE_DIM, pane_a)
+    }
+}
+
+// =============================================================================================
+// SHOT 6 (18.70s - 23.40s): Hero Numeral — 1.7 MB + Live Waveform -> Speech Tokens
+// =============================================================================================
+
+priv fn draw_shot_one_point_seven(
+    r: ShowcaseRig,
+    sample: bloodshot.Sample,
+    mut stage: bloodshot.Stage,
+    mut v: ui.View<bloodshot.PreviewMsg>,
+) {
+    let t = sample.t_ns
+    let t_s = bloodshot.secs(t)
+    let amp = sample_env(r.env_main.view_of(), sample.frame)
+
+    let root_st = v.style(ui.Style { bg: .Some(VOID) })
+    v.stack("s6_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
+
+        let a = fade_in(t, T_VO_03B, 140)
+        let sp = bloodshot.spring01(t, bloodshot.ms(T_VO_03B), ui.motion.Spring { duration: 0.42, bounce: 0.05 })
+
+        // Hex-style top framing rule
+        let _ = bloodshot.draw_panel(mut v, "s6_tr", ui.Rect.new(48.0, 52.0, 864.0, 1.0), bloodshot.PanelSpec {
+            fill: bloodshot.with_alpha(RULE_RED, a)
         })
-        stage.text(mut v, "a2_term_path", bloodshot.TextRevealSpec {
-            text: "blood-scribe / src / formal_verify_tests.blood"
-            align_x: .Left(456.0), align_y: .Top(130.0)
-            type_box: r.tb_small
-            ink: bloodshot.with_alpha(TEXT_MUTED, pane_a)
-            reveal: .Instant, t_ns: t
+        stage.text(mut v, "s6_tl", bloodshot.TextRevealSpec {
+            text: "NATIVE ARM64 BINARY  ·  ALL 5 PURE-BLOOD STT ENGINES INSIDE"
+            align_x: .Left(48.0), align_y: .Top(30.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(BLOOD_SOFT, a), reveal: .Instant, t_ns: t
+        })
+        stage.text(mut v, "s6_tr_t", bloodshot.TextRevealSpec {
+            text: "+ 31 MB TINYASR"
+            align_x: .Right(912.0), align_y: .Top(30.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(GOLD, a), reveal: .Instant, t_ns: t
         })
 
-        // Command line fades in cleanly and reveals via InkSweep
-        let cmd_a = fade_in(t, g.beat_ns(25), 140)
-        if cmd_a > 0.005 {
-            stage.text(mut v, "a2_cmd", bloodshot.TextRevealSpec {
-                text: "$ blood test && objdump -d arm64-gate"
-                align_x: .Left(454.0), align_y: .Top(168.0)
+        // Giant glowing 1.7 MB hero numeral (exact Hex 132.9ms centerpiece!)
+        draw_serif_center(r.ft_bold, mut v, mut stage, "s6_num", "1.7 MB", 480.0, 198.0, r.tb_num, BLOOD_GLOW, 0.82, (1.0 - sp) * 20.0, a)
+
+        // Real-time voice-driven waveform sitting directly beneath the numeral
+        draw_waveform(mut v, "s6_wf", 480.0, 326.0, 33, 6.0, 5.0, 58.0, amp, t_s, BLOOD_GLOW, a)
+
+        // Kinetic live-transcribed words lighting up below as narrator says "speech recognition and all"
+        let a_tok = fade_in(t, 20900, 180)
+        if a_tok > 0.005 {
+            stage.text(mut v, "s6_tok", bloodshot.TextRevealSpec {
+                text: "libopus FFI  ->  Silero VAD  ->  pure-Blood blood-stt  ->  Markdown"
+                align_x: .Center(480.0), align_y: .Top(408.0)
                 type_box: r.tb_mono
-                ink: bloodshot.with_alpha(PAPER, cmd_a)
-                reveal: .InkSweep { at_ns: g.beat_ns(25), dur_ns: bloodshot.ms(540), hot: EMERALD }
+                ink: bloodshot.with_alpha(PAPER, a_tok)
+                reveal: .InkSweep { at_ns: bloodshot.ms(20900), dur_ns: bloodshot.ms(1100), hot: BLOOD_GLOW }
                 t_ns: t
             })
         }
-
-        let log_beats: [u64; 8] = [27, 29, 32, 34, 36, 38, 39, 40]
-        let log_texts: [str; 8] = [
-            "Spec.explore  exhaustive states -> Proof.Proved"
-            "Spec.liveness HasPending ~> Empty -> Proved"
-            "verify.breaks should_hard_split -> drift!"
-            "              mutation gate proved detection"
-            "Spec.conform  production code -> 0 drift"
-            "verify.prop   200 wire trials -> PASS"
-            "objdump -d    0 LSE / 0 dotprod -> OK"
-            "RESULT: 34 passed, 0 failed (BLOOD_CPU=generic)"
-        ]
-        let log_cols: [ui.Color; 8] = [
-            EMERALD, EMERALD, CRIMSON, AMBER, EMERALD, EMERALD, SKY, PAPER
-        ]
-        for i in 0..8 {
-            let la = fade_in(t, g.beat_ns(log_beats[i]), 180)
-            if la > 0.005 {
-                let ly = 204.0 + i.to_f32() * 32.0
-                if i == 7 {
-                    let _ = bloodshot.draw_panel(mut v, "a2_res_bg", ui.Rect.new(446.0, ly - 5.0, 456.0, 28.0), bloodshot.PanelSpec {
-                        radius: 6.0
-                        fill: bloodshot.with_alpha(EMERALD_BG, 0.72 * la)
-                        border: bloodshot.with_alpha(EMERALD, 0.85 * la)
-                        border_w: 1.0
-                    })
-                }
-                stage.text(mut v, "a2_log$i", bloodshot.TextRevealSpec {
-                    text: log_texts[i].clone()
-                    align_x: .Left(454.0), align_y: .Top(ly)
-                    type_box: r.tb_log
-                    ink: bloodshot.with_alpha(log_cols[i], la)
-                    reveal: .Instant, t_ns: t
-                })
-            }
-        }
-        stage.layer_end(v)
+        stage.text(mut v, "s6_sub", bloodshot.TextRevealSpec {
+            text: "NO EXTERNAL ML RUNTIME.  NO CLOUD API.  JUST ONE EXECUTABLE."
+            align_x: .Center(480.0), align_y: .Top(462.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(MUTED, a), reveal: .Instant, t_ns: t
+        })
     }
 }
 
 // =============================================================================================
-// ACT 3 (21.5 s - 33.0 s): Plugged Into Discord & Running on Pi 4 — The Hero RAM Stat
+// SHOT 7 (23.40s - 31.10s): Formal Verification Kinetic Intercept -> Full-Bleed PROVED.
 // =============================================================================================
 
-priv fn draw_act3(
+priv fn draw_shot_verify(
     r: ShowcaseRig,
     sample: bloodshot.Sample,
     mut stage: bloodshot.Stage,
     mut v: ui.View<bloodshot.PreviewMsg>,
 ) {
     let t = sample.t_ns
-    let g = clock()
-    let start = g.beat_ns(CUT_3_BEAT)
-    let local_s = bloodshot.secs(t - start)
-
-    let root_st = v.style(ui.Style { bg: .Some(BG_INK) })
-    v.stack("a3_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
-        draw_kicker_header(
-            r, mut v, mut stage, t, start,
-            "DISCORD DAVE E2EE  +  PI 4 KUBERNETES CLUSTER",
-            "Full Neural STT. Smaller Than the TypeScript Bot.",
-            AMBER,
+    if t >= bloodshot.ms(T_SLAP_PROVED) {
+        draw_red_slap(
+            r, mut v, mut stage, "slap_proved", "PROVED.",
+            "BLOOD PKG/VERIFY", "SPEC.EXPLORE · SPEC.CONFORM",
+            "34 / 34 PASS", "0 UNGUARDED LSE · 0 DOTPROD",
+            t, T_SLAP_PROVED,
         )
+        return
+    }
 
-        // Top topology strip (y = 112..182): 4 clean nodes, ZERO real names/hostnames
-        let topo_a = fade_in(t, start + bloodshot.ms(120), 220)
-        let tn: [str; 4] = ["Discord Voice", "Node 22 Adapter", "TCP Binary Wire", "pi-node-1..5 Pod"]
-        let ts: [str; 4] = ["DAVE E2EE · /record", "+3.2 MB npm · 0 apt", "Raw per-speaker Opus", "blood-scribe · 1-2m CPU"]
-        let tc: [ui.Color; 4] = [SKY, SLATE_BAR, AMBER, EMERALD]
-        let tw: f32 = 196.0
-        let tgap: f32 = 26.0
+    let root_st = v.style(ui.Style { bg: .Some(VOID) })
+    v.stack("s7_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
+
+        let a = fade_in(t, T_VO_04A, 160)
+        // Bug packet launches at 26.62s ("Injected a bug on purpose.") and hits verifier wall at 28.58s ("Caught it dead!")
+        let bug_u = bloodshot.ramp(t, bloodshot.ms(26620), bloodshot.ms(1960))
+        let hit_a = fade_in(t, 28560, 110)
+
+        stage.text(mut v, "s7_k", bloodshot.TextRevealSpec {
+            text: "BUILT-IN FORMAL VERIFICATION  ·  BLOOD PKG/VERIFY"
+            align_x: .Center(480.0), align_y: .Top(68.0)
+            type_box: r.tb_kicker, ink: bloodshot.with_alpha(GOLD, a), reveal: .Instant, t_ns: t
+        })
+
+        // Top kinetic headline switches on exact declared cut 28560ms when bug hits the wall
+        if t < bloodshot.ms(28560) {
+            draw_serif_center(r.ft_bold, mut v, mut stage, "s7_h1", "FORMALLY VERIFIED.", 480.0, 140.0, r.tb_big, PAPER, 0.80, 0.0, a)
+        } else {
+            draw_serif_center(r.ft_bold, mut v, mut stage, "s7_h2", "DRIFT CAUGHT.", 480.0, 140.0, r.tb_big, BLOOD_GLOW, 0.80, (1.0 - hit_a) * 14.0, hit_a)
+        }
+
+        // Clean horizontal kinetic track (Copper Relay physicality!)
+        let rail_y: f32 = 304.0
+        let x_left: f32 = 128.0
+        let x_wall: f32 = 768.0
 
         let sk = bloodshot.Sketch.new()
-        for i in 0..3 {
-            let ax = 48.0 + i.to_f32() * (tw + tgap) + tw
-            let bx = ax + tgap
-            let cy: f32 = 148.0
-            let p0 = ui.canvas.Pt.new(ax, cy)
-            let p1 = ui.canvas.Pt.new(bx, cy)
-            sk.line(p0, p1, ui.canvas.StrokeStyle { width: 2.0, ink: bloodshot.with_alpha(RULE_DIM, topo_a) })
-            let ph = bloodshot.fract01(local_s * 0.72 - i.to_f32() * 0.28)
-            let h = ui.clamp01(ph * 1.5)
-            let tl = ui.clamp01(h - 0.55)
-            if h > tl + 0.02 && topo_a > 0.1 {
-                sk.pulse(p0, ui.canvas.Pt.mid(p0, p1), p1, bloodshot.PulseSpec {
-                    start: tl, end: h, feather_px: 12.0
-                    stroke: ui.canvas.StrokeStyle { width: 3.0, ink: bloodshot.with_alpha(tc[i + 1], topo_a), caps: ui.CAP_ROUND }
-                })
-            }
-        }
-        v.canvas("a3_topo_links", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+        sk.line(
+            ui.canvas.Pt.new(x_left, rail_y), ui.canvas.Pt.new(x_wall, rail_y),
+            ui.canvas.StrokeStyle { width: 2.5, ink: bloodshot.with_alpha(RULE_RED, a), caps: ui.CAP_ROUND },
+        )
+        // Verifier shield wall at x_wall
+        let wall_col = bloodshot.mix_color(EMERALD, BLOOD_GLOW, hit_a)
+        sk.line(
+            ui.canvas.Pt.new(x_wall, rail_y - 68.0), ui.canvas.Pt.new(x_wall, rail_y + 68.0),
+            ui.canvas.StrokeStyle { width: 5.0, ink: bloodshot.with_alpha(wall_col, a), caps: ui.CAP_ROUND },
+        )
+        v.canvas("s7_track", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
 
-        for i in 0..4 {
-            stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-            let x = 48.0 + i.to_f32() * (tw + tgap)
-            let nr = ui.Rect.new(x, 114.0, tw, 68.0)
-            stage.surface(nr, bloodshot.gpu.Surface.sculpted(10.0).lifted(8.0), topo_a)
-            let _ = bloodshot.draw_panel(mut v, "topo_b$i", nr, bloodshot.PanelSpec {
-                radius: 10.0, border: bloodshot.with_alpha(if i == 3 { EMERALD } else { CARD_BORDER }, topo_a), border_w: 1.0
+        // State labels along the rail
+        stage.text(mut v, "s7_st0", bloodshot.TextRevealSpec {
+            text: "IDLE", align_x: .Center(180.0), align_y: .Top(344.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(MUTED, a), reveal: .Instant, t_ns: t
+        })
+        stage.text(mut v, "s7_st1", bloodshot.TextRevealSpec {
+            text: "COLLECTING", align_x: .Center(448.0), align_y: .Top(344.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(MUTED, a), reveal: .Instant, t_ns: t
+        })
+        stage.text(mut v, "s7_st2", bloodshot.TextRevealSpec {
+            text: "SPEC.CONFORM", align_x: .Center(768.0), align_y: .Top(386.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(wall_col, a), reveal: .Instant, t_ns: t
+        })
+
+        // Accelerating injected BUG packet racing into the verifier wall (u*u acceleration!)
+        if bug_u > 0.002 {
+            let px = x_left + (x_wall - x_left - 24.0) * bug_u * bug_u
+            let bug_a = fade_in(t, 26620, 120)
+            let _ = bloodshot.draw_panel(mut v, "s7_bug", ui.Rect.new(px - 20.0, rail_y - 20.0, 40.0, 40.0), bloodshot.PanelSpec {
+                radius: 20.0
+                fill: bloodshot.with_alpha(BLOOD_GLOW, bug_a)
             })
-            stage.text(mut v, "topo_t$i", bloodshot.TextRevealSpec {
-                text: tn[i].clone()
-                align_x: .Left(x + 14.0), align_y: .Top(126.0)
-                type_box: r.tb_body
-                ink: bloodshot.with_alpha(PAPER, topo_a)
-                reveal: .Instant, t_ns: t
+            let lbl_x = std.num.min<f32>(px, x_wall - 68.0)
+            stage.text(mut v, "s7_bug_lbl", bloodshot.TextRevealSpec {
+                text: "INJECTED BUG"
+                align_x: .Center(lbl_x), align_y: .Top(rail_y - 52.0)
+                type_box: r.tb_small, ink: bloodshot.with_alpha(BLOOD_SOFT, bug_a), reveal: .Instant, t_ns: t
             })
-            stage.text(mut v, "topo_s$i", bloodshot.TextRevealSpec {
-                text: ts[i].clone()
-                align_x: .Left(x + 14.0), align_y: .Top(150.0)
-                type_box: r.tb_small
-                ink: bloodshot.with_alpha(tc[i], topo_a)
-                reveal: .Instant, t_ns: t
-            })
-            stage.layer_end(v)
         }
 
-        // Bottom Left: Hero Memory Comparison Bar Chart (beats 46+, color-coded & lint-clean)
-        let chart_a = fade_in(t, g.beat_ns(46), 240)
-        if chart_a > 0.005 {
-            stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-            let chart_r = ui.Rect.new(48.0, 206.0, 496.0, 294.0)
-            stage.surface(chart_r, bloodshot.gpu.Surface.sculpted(14.0).lifted(12.0), chart_a)
-            let _ = bloodshot.draw_panel(mut v, "a3_ch_bdr", chart_r, bloodshot.PanelSpec {
-                radius: 14.0, border: bloodshot.with_alpha(CARD_BORDER, chart_a), border_w: 1.0
-            })
-            stage.text(mut v, "a3_ch_title", bloodshot.TextRevealSpec {
-                text: "LIVE RASPBERRY PI 4 MEMORY FOOTPRINT (MiB)"
-                align_x: .Left(68.0), align_y: .Top(224.0)
-                type_box: r.tb_kicker
-                ink: bloodshot.with_alpha(TEXT_MUTED, chart_a)
-                reveal: .Instant, t_ns: t
-            })
-
-            // Gridlines at 33%, 67%, 100% of 110 MiB
-            let plot_x: f32 = 70.0
-            let plot_w: f32 = 452.0
-            let plot_top: f32 = 266.0
-            let base_y: f32 = 448.0
-            let plot_h: f32 = base_y - plot_top
-            for gi in 0..3 {
-                let frac: f32 = (gi + 1).to_f32() / 3.0
-                let gy = base_y - plot_h * frac
-                let _ = bloodshot.draw_panel(mut v, "a3_grid$gi", ui.Rect.new(plot_x, gy, plot_w, 1.0), bloodshot.PanelSpec {
-                    fill: bloodshot.with_alpha(ui.Color.srgb(44u8, 52u8, 66u8, 0.7), chart_a)
-                })
-            }
-
-            let bar_names: [str; 4] = ["TS Discord Bot", "Blood Peak", "Blood Active", "Blood Idle"]
-            let bar_vals_txt: [str; 4] = ["93 MiB", "98.5 MiB", "71 MiB", "53 MiB"]
-            let bar_vals: [f32; 4] = [93.0, 98.5, 71.0, 53.0]
-            let bar_cols: [ui.Color; 4] = [SLATE_BAR, AMBER, CRIMSON, EMERALD]
-            let slot_w: f32 = plot_w / 4.0
-            let bw: f32 = 64.0
-            let sp = ui.motion.Spring { duration: 0.56, bounce: 0.04 }
-
-            for i in 0..4 {
-                let cue = g.beat_ns(47) + bloodshot.ms(i * 140)
-                let ba = fade_in(t, cue, 160) * chart_a
-                let u = ui.nonneg_f32(bloodshot.spring01(t, cue, sp))
-                let sx = plot_x + i.to_f32() * slot_w
-                let bx = sx + (slot_w - bw) * 0.5
-                let bh = std.num.max<f32>(2.0, plot_h * (bar_vals[i] / 110.0) * u)
-                if ba > 0.005 {
-                    let _ = bloodshot.draw_panel(mut v, "a3_bar$i", ui.Rect.new(bx, base_y - bh, bw, bh), bloodshot.PanelSpec {
-                        radius: 6.0
-                        fill: bloodshot.with_alpha(bar_cols[i], ba)
-                    })
-                }
-                let va = fade_in(t, cue + bloodshot.ms(180), 180) * chart_a
-                if va > 0.005 {
-                    let val_y = base_y - plot_h * (bar_vals[i] / 110.0) - 24.0
-                    stage.text(mut v, "a3_bval$i", bloodshot.TextRevealSpec {
-                        text: bar_vals_txt[i].clone()
-                        align_x: .Center(sx + slot_w * 0.5), align_y: .Top(val_y)
-                        type_box: r.tb_mono
-                        ink: bloodshot.with_alpha(if i == 3 { EMERALD } else { PAPER }, va)
-                        reveal: .Instant, t_ns: t
-                    })
-                }
-                stage.text(mut v, "a3_blbl$i", bloodshot.TextRevealSpec {
-                    text: bar_names[i].clone()
-                    align_x: .Center(sx + slot_w * 0.5), align_y: .Top(base_y + 12.0)
-                    type_box: r.tb_small
-                    ink: bloodshot.with_alpha(if i == 3 { EMERALD } else { TEXT_MUTED }, chart_a)
-                    reveal: .Instant, t_ns: t
-                })
-            }
-
-            // Crisp baseline rule
-            let _ = bloodshot.draw_panel(mut v, "a3_base", ui.Rect.new(plot_x, base_y, plot_w, 1.5), bloodshot.PanelSpec {
-                fill: bloodshot.with_alpha(RULE_DIM, chart_a)
-            })
-            stage.layer_end(v)
-        }
-
-        // Bottom Right: Hero Callout Card (lands at beat 53)
-        let hero_a = fade_in(t, g.beat_ns(53), 260)
-        if hero_a > 0.005 {
-            stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-            let hr = ui.Rect.new(564.0, 206.0, 348.0, 294.0)
-            stage.surface(hr, bloodshot.gpu.Surface.sculpted(14.0).lifted(14.0), hero_a)
-            let _ = bloodshot.draw_panel(mut v, "a3_hero_bdr", hr, bloodshot.PanelSpec {
-                radius: 14.0, border: bloodshot.with_alpha(EMERALD, hero_a * 0.85), border_w: 1.5
-            })
-
-            stage.text(mut v, "a3_hero_k", bloodshot.TextRevealSpec {
-                text: "MEASURED ON LIVE PI 4 CLUSTER"
-                align_x: .Left(586.0), align_y: .Top(226.0)
-                type_box: r.tb_kicker
-                ink: bloodshot.with_alpha(EMERALD, hero_a)
-                reveal: .Instant, t_ns: t
-            })
-
-            stage.text(mut v, "a3_hero_big", bloodshot.TextRevealSpec {
-                text: "53 MiB vs 93 MiB"
-                align_x: .Left(586.0), align_y: .Top(250.0)
-                type_box: r.tb_stat
-                ink: bloodshot.with_alpha(PAPER, hero_a)
-                reveal: .SpringPop {
-                    at_ns: g.beat_ns(54), sp: ui.motion.Spring { duration: 0.42, bounce: 0.08 }
-                    lift_pt: 14.0, hot: EMERALD
-                }
-                t_ns: t
-            })
-
-            stage.text(mut v, "a3_hero_l1", bloodshot.TextRevealSpec {
-                text: "Neural model weights, Silero VAD,"
-                align_x: .Left(586.0), align_y: .Top(314.0)
-                type_box: r.tb_body
-                ink: bloodshot.with_alpha(TEXT_MAIN, hero_a)
-                reveal: .Instant, t_ns: t
-            })
-            stage.text(mut v, "a3_hero_l2", bloodshot.TextRevealSpec {
-                text: "libopus & matrix math in Blood use"
-                align_x: .Left(586.0), align_y: .Top(338.0)
-                type_box: r.tb_body
-                ink: bloodshot.with_alpha(TEXT_MAIN, hero_a)
-                reveal: .Instant, t_ns: t
-            })
-            stage.text(mut v, "a3_hero_l3", bloodshot.TextRevealSpec {
-                text: "LESS RAM than the Node 22 Discord bot"
-                align_x: .Left(586.0), align_y: .Top(362.0)
-                type_box: r.tb_body
-                ink: bloodshot.with_alpha(AMBER, hero_a)
-                reveal: .Instant, t_ns: t
-            })
-            stage.text(mut v, "a3_hero_l4", bloodshot.TextRevealSpec {
-                text: "just forwarding raw Opus frames."
-                align_x: .Left(586.0), align_y: .Top(386.0)
-                type_box: r.tb_body
-                ink: bloodshot.with_alpha(TEXT_MAIN, hero_a)
-                reveal: .Instant, t_ns: t
-            })
-
-            // Verified soak telemetry pill
-            let soak_a = fade_in(t, g.beat_ns(58), 200)
-            draw_badge(
-                r, mut v, mut stage, "a3_soak",
-                ui.Rect.new(586.0, 428.0, 304.0, 48.0),
-                "10-session soak: 0 leaks  ·  1-2m CPU  ·  8 FDs",
-                EMERALD_BG, EMERALD, EMERALD, soak_a,
-            )
-            stage.layer_end(v)
-        }
+        // Bottom proof summary
+        stage.text(mut v, "s7_foot", bloodshot.TextRevealSpec {
+            text: if hit_a > 0.2 { "verify.breaks -> conform.drift CAUGHT ON FIRST TRY" } else { "Spec.explore · Spec.liveness · 200 shrinking wire property trials" }
+            align_x: .Center(480.0), align_y: .Top(446.0)
+            type_box: r.tb_mono
+            ink: bloodshot.with_alpha(if hit_a > 0.2 { BLOOD_SOFT } else { PAPER }, a)
+            reveal: .Instant, t_ns: t
+        })
     }
 }
 
 // =============================================================================================
-// ACT 4A (33.0 s - 42.0 s): D&D Tabletop Finale — 3D MetalRT D20 + Live Overlapping Chronicle
+// SHOT 8 (31.10s - 41.40s): EDITORIAL CREAM CONTRAST — Nested Proportional Memory Squares!
+// 53 MiB blood-scribe (full neural STT) LITERALLY FITS INSIDE 93 MiB TS Discord Bot!
 // =============================================================================================
 
-priv fn draw_act4a(
+priv fn draw_shot_memory_squares(
     r: ShowcaseRig,
     sample: bloodshot.Sample,
     mut stage: bloodshot.Stage,
     mut v: ui.View<bloodshot.PreviewMsg>,
 ) {
     let t = sample.t_ns
-    let g = clock()
-    let start = g.beat_ns(CUT_4A_BEAT)
-    let local_s = bloodshot.secs(t - start)
+    let root_st = v.style(ui.Style { bg: .Some(CREAM) })
+    v.stack("s8_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+            log_contrast: 1.02
+            bloom_threshold: 1.8
+            bloom_intensity: 0.015
+            vignette: 0.10
+            grain: 0.016
+        })
 
-    // 3D MetalRT Path-Traced Backdrop: Dragon-Blood & Burnished-Gold D20 on Dark Tavern Table
+        let a_in = fade_in(t, T_VO_05A, 160)
+        // "fifty-three megabytes" lands ~34.0s; "Ninety-three." lands ~39.3s (vo_05b + 3000ms)
+        let a_53 = fade_in(t, 33600, 180)
+        let sp_53 = bloodshot.spring01(t, bloodshot.ms(33600), ui.motion.Spring { duration: 0.48, bounce: 0.06 })
+
+        let a_93 = fade_in(t, 38100, 200)
+        let sp_93 = bloodshot.spring01(t, bloodshot.ms(38100), ui.motion.Spring { duration: 0.52, bounce: 0.05 })
+
+        // Left Editorial Column (Blood Browser cream-paper aesthetic!)
+        let cream_red = ui.Color.srgb(156u8, 16u8, 20u8, 1.0)
+        stage.text(mut v, "s8_k", bloodshot.TextRevealSpec {
+            text: "LIVE RASPBERRY PI 4 MEMORY"
+            align_x: .Left(58.0), align_y: .Top(64.0)
+            type_box: r.tb_kicker, ink: cream_red, reveal: .Instant, t_ns: t
+        })
+
+        draw_serif_left(r.ft_bold, mut v, mut stage, "s8_h1", "LESS", 56.0, 146.0, r.tb_mega, cream_red, 0.80, (1.0 - a_in) * 14.0, a_in)
+        draw_serif_left(r.ft_bold, mut v, mut stage, "s8_h2", "RAM", 56.0, 250.0, r.tb_mega, cream_red, 0.80, (1.0 - a_in) * 14.0, a_in)
+
+        if a_93 > 0.005 {
+            draw_serif_left(
+                r.ft_italic, mut v, mut stage, "s8_sub1", "than the bot", 58.0, 344.0,
+                r.tb_italic, INK_DARK, 0.90, (1.0 - sp_93) * 12.0, a_93,
+            )
+            draw_serif_left(
+                r.ft_italic, mut v, mut stage, "s8_sub2", "talking to it.", 58.0, 392.0,
+                r.tb_italic, INK_DARK, 0.90, (1.0 - sp_93) * 12.0, a_93,
+            )
+        }
+
+        stage.text(mut v, "s8_foot", bloodshot.TextRevealSpec {
+            text: "Pi 4 live soak: 0 leaks · 1-2m idle CPU · 71 MiB active · 98.5 MiB peak"
+            align_x: .Left(58.0), align_y: .Top(472.0)
+            type_box: r.tb_small, ink: bloodshot.with_alpha(INK_SUB, a_in), reveal: .Instant, t_ns: t
+        })
+
+        // Right Column: TRUE AREA-PROPORTIONAL NESTED SQUARES!
+        // 93 MiB square: 356 x 356 pt (area = 126,736 pt^2)
+        // 53 MiB square: sqrt(53 / 93) * 356 = 268.6 pt (exact 57.0% area!)
+        let sq93_s: f32 = 356.0
+        let sq93_x: f32 = 540.0
+        let sq93_y: f32 = 86.0
+
+        // Giant 93 MiB Dark Obsidian Square (TypeScript Discord Bot) slams in around 53 MiB
+        if a_93 > 0.005 {
+            let cur_s = sq93_s * (0.90 + 0.10 * sp_93)
+            let cx = sq93_x + (sq93_s - cur_s) * 0.5
+            let cy = sq93_y + (sq93_s - cur_s) * 0.5
+            let _ = bloodshot.draw_panel(mut v, "s8_sq93", ui.Rect.new(cx, cy, cur_s, cur_s), bloodshot.PanelSpec {
+                radius: 8.0
+                fill: bloodshot.with_alpha(INK_DARK, a_93)
+            })
+            let a_93_txt = fade_in(t, 38320, 180)
+            if a_93_txt > 0.005 {
+                stage.text(mut v, "s8_l93_a", bloodshot.TextRevealSpec {
+                    text: "TS DISCORD BOT"
+                    align_x: .Left(sq93_x + 18.0), align_y: .Top(sq93_y + 18.0)
+                    type_box: r.tb_small, ink: bloodshot.with_alpha(PAPER, a_93_txt), reveal: .Instant, t_ns: t
+                })
+                stage.text(mut v, "s8_l93_sub", bloodshot.TextRevealSpec {
+                    text: "Forwards raw Opus only"
+                    align_x: .Left(sq93_x + 18.0), align_y: .Top(sq93_y + 36.0)
+                    type_box: r.tb_small, ink: bloodshot.with_alpha(MUTED, a_93_txt), reveal: .Instant, t_ns: t
+                })
+                let w93 = r.ft_bold.advance("93 MiB", 36.0)
+                r.ft_bold.draw_text(mut v, mut stage, "s8_l93_b", "93 MiB", bloodshot.TextSpec {
+                    x: sq93_x + sq93_s - 18.0 - w93, y: sq93_y + 14.0, size_pt: 36.0
+                    ink: bloodshot.with_alpha(CREAM, a_93_txt), loose: 1.0
+                })
+            }
+        }
+
+        // 53 MiB Deep Crimson Square (blood-scribe + neural weights + Silero VAD + matrix math) nested at bottom-left!
+        if a_53 > 0.005 {
+            let sq53_s: f32 = 268.0
+            let cur53 = sq53_s * (0.45 + 0.55 * sp_53)
+            let x53 = sq93_x + 14.0
+            let y53 = sq93_y + sq93_s - 14.0 - cur53
+            let _ = bloodshot.draw_panel(mut v, "s8_sq53", ui.Rect.new(x53, y53, cur53, cur53), bloodshot.PanelSpec {
+                radius: 6.0
+                fill: bloodshot.with_alpha(cream_red, a_53)
+            })
+            let a_53_txt = fade_in(t, 33860, 180)
+            if a_53_txt > 0.005 {
+                let fx53 = sq93_x + 14.0
+                let fy53 = sq93_y + sq93_s - 14.0 - sq53_s
+                stage.text(mut v, "s8_l53_a", bloodshot.TextRevealSpec {
+                    text: "BLOOD-SCRIBE + NEURAL STT"
+                    align_x: .Left(fx53 + 16.0), align_y: .Top(fy53 + 18.0)
+                    type_box: r.tb_small, ink: bloodshot.with_alpha(CREAM, a_53_txt), reveal: .Instant, t_ns: t
+                })
+                draw_serif_left(
+                    r.ft_bold, mut v, mut stage, "s8_l53_b", "53 MiB", fx53 + 16.0, fy53 + 114.0,
+                    r.tb_big, CREAM, 0.80, 0.0, a_53_txt,
+                )
+                stage.text(mut v, "s8_l53_c", bloodshot.TextRevealSpec {
+                    text: "Model weights · VAD · matrix math"
+                    align_x: .Left(fx53 + 16.0), align_y: .Top(fy53 + 224.0)
+                    type_box: r.tb_small, ink: bloodshot.with_alpha(CREAM, a_53_txt), reveal: .Instant, t_ns: t
+                })
+            }
+        }
+    }
+}
+
+// =============================================================================================
+// SHOT 9 (41.40s - 51.20s): TABLETOP CHAOS Slap -> 3D MetalRT D20 + LIVE OVERLAPPING VOICES!
+// =============================================================================================
+
+priv fn draw_shot_dnd_finale(
+    r: ShowcaseRig,
+    sample: bloodshot.Sample,
+    mut stage: bloodshot.Stage,
+    mut v: ui.View<bloodshot.PreviewMsg>,
+) {
+    let t = sample.t_ns
+    if t < bloodshot.ms(T_CUT_3D) {
+        draw_red_slap(
+            r, mut v, mut stage, "slap_dnd", "TABLETOP CHAOS.",
+            "WHY WE BUILT IT", "MULTI-SPEAKER STRESS TEST",
+            "DISCORD DAVE E2EE", "TWO VOICES · ONE SECOND",
+            t, T_VO_06,
+        )
+        return
+    }
+
+    let local_s = bloodshot.secs(t - bloodshot.ms(T_CUT_3D))
+    let t_s = bloodshot.secs(t)
+    let amp_t = sample_env(r.env_thorin.view_of(), sample.frame)
+    let amp_l = sample_env(r.env_lyra.view_of(), sample.frame)
+
+    // 3D MetalRT Path-Traced Dragon-Blood & Burnished-Gold D20 in Warm Candlelight
     let open_cam = act4_camera(local_s)
     let close_cam = act4_camera(local_s + stage.shutter_s)
     stage.scene3d.begin_shutter(open_cam, close_cam, bloodshot.Trace3D {
         spp: 12u32
         bounces: 4u32
-        sample_key: .Some(2020u64)
+        sample_key: .Some(2026u64)
         denoise_passes: 0u32
         coverage_filter: 0.62
         environment: vec3(0.022, 0.018, 0.024)
         exposure: 1.25
     })
 
-    // Dragon-blood crimson glossy lacquer with gold-burnished beveled edges via Paint3D wear
     let d20_mat = bloodshot.Material3D {
         albedo: vec3(0.42, 0.045, 0.055)
         roughness: 0.34
         metallic: 0.08
         base_ior: 1.52
         clearcoat: 0.85
-        coat_roughness: 0.08
+        coat_roughness: 0.09
         coat_ior: 1.50
     }
-    let open_d20 = d20_pose(local_s)
-    let close_d20 = d20_pose(local_s + stage.shutter_s)
-    stage.scene3d.moving_instance_trs(r.d20, open_d20, close_d20, d20_mat)
-
-    // Brushed brass tabletop dice-tray ring around the landing zone
-    let tray_pose = bloodshot.Transform3D.at(vec3(-1.18, 0.07, 0.08))
-    stage.scene3d.instance(r.ring, tray_pose, bloodshot.Material3D {
-        albedo: vec3(0.84, 0.60, 0.24)
-        metallic: 1.0
-        roughness: 0.24
+    stage.scene3d.moving_instance_trs(r.d20, d20_pose(local_s), d20_pose(local_s + stage.shutter_s), d20_mat)
+    stage.scene3d.instance(r.ring, bloodshot.Transform3D.at(vec3(-1.18, 0.07, 0.08)), bloodshot.Material3D {
+        albedo: vec3(0.84, 0.60, 0.24), metallic: 1.0, roughness: 0.24
     })
-
-    // Dark tavern walnut/slate cyclorama backdrop
     stage.scene3d.instance(r.sweep, bloodshot.Transform3D {}, bloodshot.Material3D {
-        albedo: vec3(0.036, 0.028, 0.026)
-        roughness: 0.68
+        albedo: vec3(0.036, 0.028, 0.026), roughness: 0.68
     })
 
-    // 3-point warm candlelight + cool moonlit rim rig
     let up = vec3(0.0, 1.0, 0.0)
-    let d20_aim = vec3(-1.18, 0.72, 0.08)
-    let warm_key = bloodshot.kelvin_to_rgb(2900.0).mul(190.0)
-    let cool_rim = bloodshot.kelvin_to_rgb(6600.0).mul(115.0)
-    let top_fill = bloodshot.kelvin_to_rgb(4400.0).mul(42.0)
-    stage.scene3d.area_light(r.card, vec3(-3.6, 3.8, 2.8), d20_aim, up, 2.4, 3.0, warm_key)
-    stage.scene3d.area_light(r.card, vec3(1.8, 3.1, -2.4), d20_aim, up, 1.4, 2.8, cool_rim)
-    stage.scene3d.area_light(r.card, vec3(-0.4, 4.8, 0.9), d20_aim, up, 3.2, 2.2, top_fill)
+    let aim = vec3(-1.18, 0.72, 0.08)
+    stage.scene3d.area_light(r.card, vec3(-3.6, 3.8, 2.8), aim, up, 2.4, 3.0, bloodshot.kelvin_to_rgb(2900.0).mul(190.0))
+    stage.scene3d.area_light(r.card, vec3(1.8, 3.1, -2.4), aim, up, 1.4, 2.8, bloodshot.kelvin_to_rgb(6600.0).mul(115.0))
+    stage.scene3d.area_light(r.card, vec3(-0.4, 4.8, 0.9), aim, up, 3.2, 2.2, bloodshot.kelvin_to_rgb(4400.0).mul(42.0))
 
-    // 2D Tabletop Chronicle Overlay on the right side (leaves left 40% clear for the 3D D20!)
-    v.stack("a4_ui", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
-        let cap_a = fade_in(t, g.beat_ns(67), 260)
-        stage.text(mut v, "a4_left_k", bloodshot.TextRevealSpec {
-            text: "THE INSPIRATION"
+    v.stack("s9_ui", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+            log_contrast: 1.03
+            bloom_threshold: 1.35
+            bloom_intensity: 0.055
+            bloom_radius_px: 18.0
+            star_intensity: 0.0
+            vignette: 0.16
+        })
+
+        // Top-left minimal label over 3D D20
+        let cap_a = fade_in(t, T_CUT_3D + 160, 220)
+        stage.text(mut v, "s9_lk", bloodshot.TextRevealSpec {
+            text: "TAVERN VOICE  ·  LIVE MULTI-SPEAKER CAPTURE"
             align_x: .Left(48.0), align_y: .Top(34.0)
-            type_box: r.tb_kicker
-            ink: bloodshot.with_alpha(AMBER, cap_a)
-            reveal: .Instant, t_ns: t
-        })
-        stage.text(mut v, "a4_left_t", bloodshot.TextRevealSpec {
-            text: "Tabletop Campaign Night"
-            align_x: .Left(48.0), align_y: .Top(54.0)
-            type_box: r.tb_h1
-            ink: bloodshot.with_alpha(PAPER, cap_a)
-            reveal: .RollUp {
-                at_ns: g.beat_ns(67)
-                sp: ui.motion.Spring { duration: 0.44, bounce: 0.0 }
-                lift_em: 0.8
-            }
-            t_ns: t
+            type_box: r.tb_kicker, ink: bloodshot.with_alpha(GOLD, cap_a), reveal: .Instant, t_ns: t
         })
 
-        // Right-hand Markdown Chronicle Card (x = 412..916, y = 84..486) inside pre-comp layer
-        let card_a = fade_in(t, g.beat_ns(69), 260)
+        // Right-side Dual Overlapping Live Waveforms + Separated [00:00:25] Markdown Output
+        let card_a = fade_in(t, 45600, 260)
         if card_a > 0.005 {
             stage.layer_begin(v, bloodshot.gpu.LayerTransform {})
-            let cr = ui.Rect.new(412.0, 84.0, 504.0, 404.0)
+            let cr = ui.Rect.new(420.0, 74.0, 496.0, 412.0)
             stage.surface(cr, bloodshot.gpu.Surface.sculpted(14.0).lifted(16.0), card_a)
-            let _ = bloodshot.draw_panel(mut v, "a4_card_bdr", cr, bloodshot.PanelSpec {
-                radius: 14.0, border: bloodshot.with_alpha(AMBER, card_a * 0.55), border_w: 1.2
+            let _ = bloodshot.draw_panel(mut v, "s9_bdr", cr, bloodshot.PanelSpec {
+                radius: 14.0, border: bloodshot.with_alpha(GOLD, 0.55 * card_a), border_w: 1.2
             })
 
-            stage.text(mut v, "a4_ch_k", bloodshot.TextRevealSpec {
-                text: "LIVE TRANSCRIPT  ·  TAVERN VOICE"
-                align_x: .Left(438.0), align_y: .Top(104.0)
-                type_box: r.tb_kicker
-                ink: bloodshot.with_alpha(AMBER, card_a)
-                reveal: .Instant, t_ns: t
-            })
-            stage.text(mut v, "a4_ch_h", bloodshot.TextRevealSpec {
-                text: "Voice Transcript — Tavern Voice"
-                align_x: .Left(438.0), align_y: .Top(126.0)
-                type_box: r.tb_h1
-                ink: bloodshot.with_alpha(PAPER, card_a)
-                reveal: .Instant, t_ns: t
-            })
-            let _ = bloodshot.draw_panel(mut v, "a4_div", ui.Rect.new(438.0, 162.0, 452.0, 1.0), bloodshot.PanelSpec {
-                fill: bloodshot.with_alpha(RULE_DIM, card_a)
+            stage.text(mut v, "s9_ch_k", bloodshot.TextRevealSpec {
+                text: "SIMULTANEOUS STEREO OVERLAP  ·  [00:00:25]"
+                align_x: .Left(446.0), align_y: .Top(96.0)
+                type_box: r.tb_kicker, ink: bloodshot.with_alpha(GOLD, card_a), reveal: .Instant, t_ns: t
             })
 
-            // Turn 1: DM (beat 70)
-            let t1_a = fade_in(t, g.beat_ns(70), 200)
-            if t1_a > 0.005 {
-                stage.text(mut v, "a4_t1_s", bloodshot.TextRevealSpec {
-                    text: "[00:00:12]  DM:"
-                    align_x: .Left(438.0), align_y: .Top(178.0)
-                    type_box: r.tb_mono
-                    ink: bloodshot.with_alpha(SKY, t1_a)
-                    reveal: .Instant, t_ns: t
-                })
-                stage.text(mut v, "a4_t1_b", bloodshot.TextRevealSpec {
-                    text: "\"A shadow stirs by the obsidian altar. Roll initiative.\""
-                    align_x: .Left(438.0), align_y: .Top(200.0)
-                    type_box: r.tb_body
-                    ink: bloodshot.with_alpha(TEXT_MAIN, t1_a)
-                    reveal: .Instant, t_ns: t
-                })
-            }
+            // Dual live audio waveforms driven by Thorin (L, crimson) and Lyra (R, gold)!
+            stage.text(mut v, "s9_w_tl", bloodshot.TextRevealSpec {
+                text: "THORIN (L)", align_x: .Left(446.0), align_y: .Top(126.0)
+                type_box: r.tb_small, ink: bloodshot.with_alpha(BLOOD_SOFT, card_a), reveal: .Instant, t_ns: t
+            })
+            draw_waveform(mut v, "s9_wft", 710.0, 134.0, 19, 5.0, 4.0, 32.0, amp_t, t_s, BLOOD_GLOW, card_a)
 
-            // Highlight container for simultaneous [00:00:25] multi-speaker turns
-            let ov_a = fade_in(t, g.beat_ns(75), 220)
-            if ov_a > 0.005 {
-                let ov_r = ui.Rect.new(426.0, 240.0, 476.0, 134.0)
-                let _ = bloodshot.draw_panel(mut v, "a4_ov_bg", ov_r, bloodshot.PanelSpec {
-                    radius: 10.0
-                    fill: bloodshot.with_alpha(EMERALD_BG, 0.45 * ov_a)
-                    border: bloodshot.with_alpha(EMERALD, 0.78 * ov_a)
-                    border_w: 1.2
-                })
-            }
+            stage.text(mut v, "s9_w_ll", bloodshot.TextRevealSpec {
+                text: "LYRA (R)", align_x: .Left(446.0), align_y: .Top(168.0)
+                type_box: r.tb_small, ink: bloodshot.with_alpha(GOLD, card_a), reveal: .Instant, t_ns: t
+            })
+            draw_waveform(mut v, "s9_wfl", 710.0, 176.0, 19, 5.0, 4.0, 32.0, amp_l, t_s + 1.3, GOLD, card_a)
 
-            // Turn 2: Thorin at [00:00:25] (beat 73)
-            let t2_a = fade_in(t, g.beat_ns(73), 180)
-            if t2_a > 0.005 {
-                stage.text(mut v, "a4_t2_s", bloodshot.TextRevealSpec {
+            let _ = bloodshot.draw_panel(mut v, "s9_div", ui.Rect.new(446.0, 208.0, 444.0, 1.0), bloodshot.PanelSpec {
+                fill: bloodshot.with_alpha(RULE_RED, card_a)
+            })
+
+            // Transcribed lines reveal right as Thorin and Lyra speak simultaneously!
+            let t_a = fade_in(t, T_VO_THORIN + 120, 160)
+            if t_a > 0.005 {
+                stage.text(mut v, "s9_th_s", bloodshot.TextRevealSpec {
                     text: "[00:00:25]  Thorin:"
-                    align_x: .Left(438.0), align_y: .Top(250.0)
-                    type_box: r.tb_mono
-                    ink: bloodshot.with_alpha(EMERALD, t2_a)
-                    reveal: .Instant, t_ns: t
+                    align_x: .Left(446.0), align_y: .Top(226.0)
+                    type_box: r.tb_mono, ink: bloodshot.with_alpha(BLOOD_SOFT, t_a), reveal: .Instant, t_ns: t
                 })
-                stage.text(mut v, "a4_t2_b", bloodshot.TextRevealSpec {
-                    text: "\"Natural twenty! Charging straight in!\""
-                    align_x: .Left(438.0), align_y: .Top(272.0)
-                    type_box: r.tb_body
-                    ink: bloodshot.with_alpha(PAPER, t2_a)
-                    reveal: .Instant, t_ns: t
+                stage.text(mut v, "s9_th_b", bloodshot.TextRevealSpec {
+                    text: "\"Natural twenty! I'm charging straight at the altar!\""
+                    align_x: .Left(446.0), align_y: .Top(250.0)
+                    type_box: r.tb_body, ink: bloodshot.with_alpha(PAPER, t_a)
+                    reveal: .InkSweep { at_ns: bloodshot.ms(T_VO_THORIN + 120), dur_ns: bloodshot.ms(1650), hot: BLOOD_GLOW }
+                    t_ns: t
                 })
             }
 
-            // Turn 3: Lyra ALSO at [00:00:25] (beat 74) — simultaneous overlap!
-            let t3_a = fade_in(t, g.beat_ns(74), 180)
-            if t3_a > 0.005 {
-                stage.text(mut v, "a4_t3_s", bloodshot.TextRevealSpec {
+            let l_a = fade_in(t, T_VO_LYRA + 140, 160)
+            if l_a > 0.005 {
+                stage.text(mut v, "s9_ly_s", bloodshot.TextRevealSpec {
                     text: "[00:00:25]  Lyra:"
-                    align_x: .Left(438.0), align_y: .Top(314.0)
-                    type_box: r.tb_mono
-                    ink: bloodshot.with_alpha(AMBER, t3_a)
-                    reveal: .Instant, t_ns: t
+                    align_x: .Left(446.0), align_y: .Top(298.0)
+                    type_box: r.tb_mono, ink: bloodshot.with_alpha(GOLD, l_a), reveal: .Instant, t_ns: t
                 })
-                stage.text(mut v, "a4_t3_b", bloodshot.TextRevealSpec {
-                    text: "\"Wait — don't step on the rune trap!\""
-                    align_x: .Left(438.0), align_y: .Top(336.0)
-                    type_box: r.tb_body
-                    ink: bloodshot.with_alpha(PAPER, t3_a)
-                    reveal: .Instant, t_ns: t
+                stage.text(mut v, "s9_ly_b", bloodshot.TextRevealSpec {
+                    text: "\"Wait, stop! Don't step on the glowing rune trap!\""
+                    align_x: .Left(446.0), align_y: .Top(322.0)
+                    type_box: r.tb_body, ink: bloodshot.with_alpha(PAPER, l_a)
+                    reveal: .InkSweep { at_ns: bloodshot.ms(T_VO_LYRA + 140), dur_ns: bloodshot.ms(1850), hot: GOLD }
+                    t_ns: t
                 })
             }
 
-            // Overlap badge at beat 76
-            let badge_a = fade_in(t, g.beat_ns(76), 200)
-            draw_badge(
-                r, mut v, mut stage, "a4_ov_badge",
-                ui.Rect.new(438.0, 390.0, 452.0, 34.0),
-                "OVERLAPPING SPEECH AT [00:00:25]  ·  BOTH SPEAKERS CAPTURED",
-                EMERALD_BG, EMERALD, EMERALD, badge_a,
-            )
-
-            // Markdown + Postgres footer at beat 79
-            let ft_a = fade_in(t, g.beat_ns(79), 220)
-            if ft_a > 0.005 {
-                stage.text(mut v, "a4_foot", bloodshot.TextRevealSpec {
-                    text: "Saved -> campaign_log.md  +  Postgres  ·  On-demand recaps"
-                    align_x: .Left(438.0), align_y: .Top(444.0)
-                    type_box: r.tb_small
-                    ink: bloodshot.with_alpha(TEXT_MUTED, ft_a)
-                    reveal: .Instant, t_ns: t
+            // Emerald verification pill stamps right when both finish
+            let ok_a = fade_in(t, 49800, 180)
+            if ok_a > 0.005 {
+                let pr = ui.Rect.new(446.0, 382.0, 444.0, 38.0)
+                let _ = bloodshot.draw_pill(mut v, "s9_pill", pr, bloodshot.PillSpec {
+                    fill: bloodshot.with_alpha(EMERALD_BG, 0.94 * ok_a)
+                    border: bloodshot.with_alpha(EMERALD, ok_a), border_w: 1.2
+                })
+                stage.text(mut v, "s9_ptxt", bloodshot.TextRevealSpec {
+                    text: "BOTH SPEAKERS CAPTURED  ·  MARKDOWN + POSTGRES"
+                    align_x: .Center(668.0), align_y: .CapCenter(401.0)
+                    type_box: r.tb_small, ink: bloodshot.with_alpha(EMERALD, ok_a), reveal: .Instant, t_ns: t
                 })
             }
+
+            stage.text(mut v, "s9_ft", bloodshot.TextRevealSpec {
+                text: "campaign_log.md  ·  on-demand AI recaps ready"
+                align_x: .Left(446.0), align_y: .Top(442.0)
+                type_box: r.tb_small, ink: bloodshot.with_alpha(MUTED, card_a), reveal: .Instant, t_ns: t
+            })
             stage.layer_end(v)
         }
     }
 }
 
 // =============================================================================================
-// ACT 4B (42.0 s - 46.0 s): Final End Card (Zero PII)
+// SHOT 10 (51.20s - 57.50s): Outro — Rapid Mic-Drop -> BLOOD-SCRIBE Crimson Halation Card
 // =============================================================================================
 
-priv fn draw_act4b(
+priv fn draw_shot_outro(
     r: ShowcaseRig,
     sample: bloodshot.Sample,
     mut stage: bloodshot.Stage,
     mut v: ui.View<bloodshot.PreviewMsg>,
 ) {
     let t = sample.t_ns
-    let g = clock()
-    let start = g.beat_ns(CUT_4B_BEAT)
     let now = bloodshot.secs(t)
+    let water_t = if now < 56.4 { now } else { 56.4 }
 
-    // Hold still after 43.2 s (declared in Scene.holds), gentle InkWater ripple on entry
-    let water_t = if now < 43.2 { now } else { 43.2 }
-    let wave = bloodshot.gpu.InkPulse.fired(480.0, 260.0, g.beat_s(CUT_4B_BEAT).to_f32(), water_t, 0.55)
-    let water = bloodshot.gpu.InkWater.new()
-        .with_ground(BG_INK)
-        .with_drop(480.0, 260.0)
-        .with_pulse(0, wave)
-    stage.ink_water(stage.canvas, water, water_t)
+    let root_st = v.style(ui.Style { bg: .Some(VOID) })
+    v.stack("s10_bg", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+        stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.crimson_halation())
 
-    stage.text(mut v, "end_hero", bloodshot.TextRevealSpec {
-        text: "BLOOD-SCRIBE"
-        align_x: .Center(480.0), align_y: .Top(164.0)
-        type_box: r.tb_hero
-        ink: PAPER
-        reveal: .SpringPop {
-            at_ns: start + bloodshot.ms(60)
-            sp: ui.motion.Spring { duration: 0.48, bounce: 0.0 }
-            lift_pt: 16.0, hot: AMBER
+        // Exact bursts inside vo_08 (51300ms):
+        // +40ms "No GPU." | +1400ms "No matrix ops." | +2560ms "Pure Blood on a Pi 4." | +4180ms "Blood Scribe."
+        let t_logo = 55360u64
+
+        if t < bloodshot.ms(t_logo) {
+            let a1 = fade_in(t, 51300, 120)
+            let a2 = fade_in(t, 52660, 120)
+            let a3 = fade_in(t, 53820, 140)
+            draw_serif_center(r.ft_bold, mut v, mut stage, "o_1", "NO GPU.", 480.0, 138.0, r.tb_big, MUTED, 0.80, (1.0 - a1) * 14.0, a1)
+            if a2 > 0.005 {
+                draw_serif_center(r.ft_bold, mut v, mut stage, "o_2", "NO MATRIX OPS.", 480.0, 260.0, r.tb_big, PAPER, 0.80, (1.0 - a2) * 14.0, a2)
+            }
+            if a3 > 0.005 {
+                draw_serif_center(r.ft_bold, mut v, mut stage, "o_3", "PURE BLOOD ON A PI 4.", 480.0, 386.0, r.tb_med_serif, BLOOD_GLOW, 0.84, (1.0 - a3) * 14.0, a3)
+            }
+        } else {
+            let wave = bloodshot.gpu.InkPulse.fired(480.0, 250.0, 55.36, water_t, 0.78)
+            let water = bloodshot.gpu.InkWater.new().with_ground(VOID).with_drop(480.0, 250.0).with_pulse(0, wave)
+            stage.ink_water(stage.canvas, water, water_t)
+
+            let al = fade_in(t, t_logo, 160)
+            let sp = bloodshot.spring01(t, bloodshot.ms(t_logo), ui.motion.Spring { duration: 0.44, bounce: 0.05 })
+            draw_serif_center(r.ft_bold, mut v, mut stage, "o_hero", "BLOOD-SCRIBE", 480.0, 224.0, r.tb_mega, BLOOD_GLOW, 0.78, (1.0 - sp) * 18.0, al)
+
+            let _ = bloodshot.draw_panel(mut v, "o_ul", ui.Rect.new(380.0, 306.0, 200.0, 2.0), bloodshot.PanelSpec {
+                fill: bloodshot.with_alpha(BLOOD_GLOW, al)
+            })
+
+            let ac = fade_in(t, t_logo + 260, 220)
+            stage.text(mut v, "o_tag", bloodshot.TextRevealSpec {
+                text: "written in blood  ·  running on raspberry pi 4"
+                align_x: .Center(480.0), align_y: .Top(330.0)
+                type_box: r.tb_mono, ink: bloodshot.with_alpha(PAPER, ac), reveal: .Instant, t_ns: t
+            })
+            stage.text(mut v, "o_cred", bloodshot.TextRevealSpec {
+                text: "blood-scribe  ·  blood-stt (TinyASR + Silero VAD)  ·  Blood  ·  Bloodshot"
+                align_x: .Center(480.0), align_y: .Top(368.0)
+                type_box: r.tb_small, ink: bloodshot.with_alpha(MUTED, ac), reveal: .Instant, t_ns: t
+            })
         }
-        t_ns: t
-    })
-
-    let tag_a = fade_in(t, start + bloodshot.ms(280), 260)
-    stage.text(mut v, "end_tag", bloodshot.TextRevealSpec {
-        text: "No NPU.  No GPU.  No sdot.  Pure Blood on a Raspberry Pi 4."
-        align_x: .Center(480.0), align_y: .Top(262.0)
-        type_box: r.tb_h1
-        ink: bloodshot.with_alpha(AMBER, tag_a)
-        reveal: .Instant, t_ns: t
-    })
-
-    let rule_a = fade_in(t, start + bloodshot.ms(460), 220)
-    let _ = bloodshot.draw_panel(mut v, "end_rule", ui.Rect.new(260.0, 316.0, 440.0, 1.0), bloodshot.PanelSpec {
-        fill: bloodshot.with_alpha(RULE_DIM, rule_a)
-    })
-
-    let cred_a = fade_in(t, start + bloodshot.ms(520), 260)
-    stage.text(mut v, "end_cred", bloodshot.TextRevealSpec {
-        text: "blood-scribe   ·   blood-stt (TinyASR + Silero VAD)   ·   Blood   ·   Bloodshot"
-        align_x: .Center(480.0), align_y: .Top(340.0)
-        type_box: r.tb_body
-        ink: bloodshot.with_alpha(TEXT_MUTED, cred_a)
-        reveal: .Instant, t_ns: t
-    })
+    }
 }
 
 // =============================================================================================
@@ -1182,131 +1112,154 @@ priv fn draw_act4b(
 impl bloodshot.Painter for ShowcaseRig {
     fn draw(r: ShowcaseRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
         let t = sample.t_ns
-        let g = clock()
-        let c1b = g.beat_ns(CUT_1B_BEAT)
-        let c2 = g.beat_ns(CUT_2_BEAT)
-        let c3 = g.beat_ns(CUT_3_BEAT)
-        let c4a = g.beat_ns(CUT_4A_BEAT)
-        let c4b = g.beat_ns(CUT_4B_BEAT)
-
         v.stack("root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
-            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
-                log_contrast: 1.025
-                bloom_threshold: 1.38
-                bloom_intensity: 0.045
-                bloom_radius_px: 16.0
-                star_intensity: 0.0
-                vignette: 0.14
-            })
-
-            if t < c1b {
-                draw_act1a(r, sample, mut stage, mut v)
-            } else if t < c2 {
-                draw_act1b(r, sample, mut stage, mut v)
-            } else if t < c3 {
-                draw_act2(r, sample, mut stage, mut v)
-            } else if t < c4a {
-                draw_act3(r, sample, mut stage, mut v)
-            } else if t < c4b {
-                draw_act4a(r, sample, mut stage, mut v)
+            if t < bloodshot.ms(T_VO_01B) {
+                draw_shot_cold_open(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_VO_02A) {
+                draw_shot_three_nos(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_VO_02B) {
+                draw_shot_problem_and_slap(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_VO_03A) {
+                draw_shot_sigill(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_VO_03B) {
+                draw_shot_generic_flip(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_VO_04A) {
+                draw_shot_one_point_seven(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_VO_05A) {
+                draw_shot_verify(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_VO_06) {
+                draw_shot_memory_squares(r, sample, mut stage, mut v)
+            } else if t < bloodshot.ms(T_CUT_OUTRO) {
+                draw_shot_dnd_finale(r, sample, mut stage, mut v)
             } else {
-                draw_act4b(r, sample, mut stage, mut v)
+                draw_shot_outro(r, sample, mut stage, mut v)
             }
         }
     }
 }
 
 // =============================================================================================
-// Beat-Synced Soundtrack (Electronic Pulse -> Formal Proof Stamps -> Tavern D20 Finale)
+// Driving Music + Studio Voiceover (Auto-Ducking MixGraph) + Impact Foley
 // =============================================================================================
 
 priv fn build_music(dur_ns: u64) -> audio.Buffer {
-    let sc = audio.Score.new(audio.Groove.straight(120.0), audio.Key.d_minor(), dur_ns)
-    sc.space(1.4, 18.0, 0.42, 0.55)
-    // Start music cleanly after beat 1 (0.5 s) so opening 20 ms stays strictly silent.
-    // Bars 1..23 at 120 BPM = 46 s (2 s per bar).
-    // Act 1 (bars 2..6): understated sub pulse + glass pluck
-    sc.drums(audio.Rack.braun_kit().tight(0.75), .Kick, 2u32, 6u32, "x.......x.......", "7.......6.......")
-    sc.pluck(audio.Rack.glass_fm_pluck().warm(0.7), 2u32, 6u32, "1...3...5...4...", "6...5...6...4...", 4)
-
-    // Act 2 (bars 7..11): steady mechanical verification pulse
-    sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 7u32, 11u32, "x...x...x...x...", "7...5...7...5...")
-    sc.drums(audio.Rack.braun_kit(), .ClosedHat, 7u32, 11u32, "..x...x...x...x.", "4...4...5...4...")
-    sc.pluck(audio.Rack.glass_fm_pluck(), 7u32, 11u32, "1.3.5.3.4.3.2.1.", "5.4.6.4.5.4.5.4.", 4)
-
-    // Act 3 (bars 12..16): driving hero stat groove
-    sc.drums(audio.Rack.braun_kit().punch(0.8), .Kick, 12u32, 16u32, "x...x...x...x...", "8...6...8...6...")
-    sc.drums(audio.Rack.braun_kit(), .Rim, 12u32, 16u32, "....x.......x...", "....6.......6...")
-    sc.pluck(audio.Rack.glass_fm_pluck().bright(0.6), 12u32, 16u32, "1..35..43..51...", "7..57..56..65...", 4)
-
-    // Act 4A (bars 17..21): warm harp/lute-like plucks for tabletop tavern atmosphere
-    sc.pluck(audio.Rack.glass_fm_pluck().warm(0.95).room(0.8), 17u32, 21u32, "1...5...3...6...", "6...5...6...5...", 4)
-    sc.drums(audio.Rack.braun_kit().warm(0.9), .Kick, 17u32, 20u32, "x...............", "6...............")
-
-    // Smooth pre-master tail fade before the end card settles (42.5 s -> 46.0 s silent tail)
-    sc.tail_fade(bloodshot.ms(42500))
+    let sc = audio.Score.new(audio.Groove.straight(124.0), audio.Key.d_minor(), dur_ns)
+    sc.space(1.2, 16.0, 0.45, 0.50)
+    // Start softly after opening 0.4s so SOF stays strictly bit-silent; build drive through cuts
+    sc.drums(audio.Rack.braun_kit().tight(0.85), .Kick, 2u32, 26u32, "x...x...x...x...", "7...5...7...5...")
+    sc.drums(audio.Rack.braun_kit(), .ClosedHat, 5u32, 22u32, "..x...x...x...x.", "4...3...5...3...")
+    sc.drums(audio.Rack.braun_kit(), .Rim, 10u32, 21u32, "....x.......x...", "....5.......6...")
+    sc.pluck(audio.Rack.glass_fm_pluck().warm(0.75), 2u32, 26u32, "1...3...5...4...", "5...4...5...4...", 4)
+    sc.tail_fade(bloodshot.ms(54800))
     sc.bounce_raw(audio.KitBank.empty())
 }
 
-priv fn build_audio(wav_path: str) -> Vec<bloodshot.AudioClip> needs { std.sys.Fs } fails { bloodshot.Error } {
-    let g = clock()
-    let dur = g.beat_ns(END_BEAT)
-    let mix = bloodshot.MixGraph.new(dur, 48000u32)
-    let music = build_music(dur)
-    mix.add_music(music, 0, 0, dur, -10.5)
+priv fn load_vo(name: str) -> audio.Buffer needs { std.sys.Fs } fails { bloodshot.Error } {
+    bloodshot.read_wav("${VO_DIR}/${name}.wav")?
+}
 
-    // Act 1A: Title lock + SIGILL warning + BLOOD_CPU=generic win
-    mix.foley.add_anticipation_riser(g.beat_s(1), 0.34, -22.0)
-    mix.foley.lock_hit(g.beat_ns(1), 587.33, 0.0, .Hero)
-    mix.foley.lock_hit(g.beat_ns(6), 293.66, -0.35, .Accent)
-    mix.foley.verify_chime(g.beat_ns(8), .Accent)
+priv fn build_audio_and_envelopes(
+    wav_path: Option<str>,
+) -> (Vec<bloodshot.AudioClip>, Vec<f32>, Vec<f32>, Vec<f32>) needs { std.sys.Fs } fails { bloodshot.Error } {
+    let env_main = Vec.filled<f32>(TOTAL_FRAMES, 0.0)
+    let env_thorin = Vec.filled<f32>(TOTAL_FRAMES, 0.0)
+    let env_lyra = Vec.filled<f32>(TOTAL_FRAMES, 0.0)
 
-    // Act 1B: 4 telemetry stat pops
-    for i in 0..4 {
-        let pan = -0.45 + 0.30 * i.to_f32()
-        mix.foley.cascade_tick(g.beat_ns(15 + i), i, pan, .Tactile)
+    let v01a = load_vo("vo_01a")?
+    let v01b = load_vo("vo_01b")?
+    let v02a = load_vo("vo_02a")?
+    let v02b = load_vo("vo_02b")?
+    let v03a = load_vo("vo_03a")?
+    let v03b = load_vo("vo_03b")?
+    let v04a = load_vo("vo_04a")?
+    let v04b = load_vo("vo_04b")?
+    let v05a = load_vo("vo_05a")?
+    let v05b = load_vo("vo_05b")?
+    let v06  = load_vo("vo_06")?
+    let v_th = load_vo("vo_07_thorin")?
+    let v_ly = load_vo("vo_07_lyra")?
+    let v08  = load_vo("vo_08")?
+
+    accumulate_env(mut env_main, v01a, T_VO_01A)
+    accumulate_env(mut env_main, v01b, T_VO_01B)
+    accumulate_env(mut env_main, v02a, T_VO_02A)
+    accumulate_env(mut env_main, v02b, T_VO_02B)
+    accumulate_env(mut env_main, v03a, T_VO_03A)
+    accumulate_env(mut env_main, v03b, T_VO_03B)
+    accumulate_env(mut env_main, v04a, T_VO_04A)
+    accumulate_env(mut env_main, v04b, T_VO_04B)
+    accumulate_env(mut env_main, v05a, T_VO_05A)
+    accumulate_env(mut env_main, v05b, T_VO_05B)
+    accumulate_env(mut env_main, v06,  T_VO_06)
+    accumulate_env(mut env_main, v08,  T_VO_08)
+    accumulate_env(mut env_thorin, v_th, T_VO_THORIN)
+    accumulate_env(mut env_lyra, v_ly, T_VO_LYRA)
+    smooth_env(mut env_main)
+    smooth_env(mut env_thorin)
+    smooth_env(mut env_lyra)
+
+    let clips: Vec<bloodshot.AudioClip> = match wav_path {
+        .None => []
+        .Some(out_wav) => {
+            let dur = bloodshot.ms(T_END)
+            let mix = bloodshot.MixGraph.new(dur, 48000u32)
+
+            // Understated beat bed that ducks automatically behind every voice!
+            let music = build_music(dur)
+            mix.add_music(music, 0, 0, dur, -13.5)
+
+            // Place all 14 Kokoro-82M voiceover clips at their exact timestamps
+            mix.add_voice(v01a, bloodshot.ms(T_VO_01A), 0, bloodshot.ms(6000), 0.5)
+            mix.add_voice(v01b, bloodshot.ms(T_VO_01B), 0, bloodshot.ms(4000), 0.5)
+            mix.add_voice(v02a, bloodshot.ms(T_VO_02A), 0, bloodshot.ms(5000), 0.5)
+            mix.add_voice(v02b, bloodshot.ms(T_VO_02B), 0, bloodshot.ms(5000), 0.5)
+            mix.add_voice(v03a, bloodshot.ms(T_VO_03A), 0, bloodshot.ms(5000), 0.5)
+            mix.add_voice(v03b, bloodshot.ms(T_VO_03B), 0, bloodshot.ms(6000), 0.5)
+            mix.add_voice(v04a, bloodshot.ms(T_VO_04A), 0, bloodshot.ms(5000), 0.5)
+            mix.add_voice(v04b, bloodshot.ms(T_VO_04B), 0, bloodshot.ms(5000), 0.5)
+            mix.add_voice(v05a, bloodshot.ms(T_VO_05A), 0, bloodshot.ms(6000), 0.5)
+            mix.add_voice(v05b, bloodshot.ms(T_VO_05B), 0, bloodshot.ms(5000), 0.5)
+            mix.add_voice(v06,  bloodshot.ms(T_VO_06),  0, bloodshot.ms(7000), 0.5)
+            // REAL SIMULTANEOUS STEREO OVERLAP: Thorin (L) + Lyra (R) talking over each other!
+            mix.add_voice(v_th, bloodshot.ms(T_VO_THORIN), 0, bloodshot.ms(3000), 0.0)
+            mix.add_voice(v_ly, bloodshot.ms(T_VO_LYRA),   0, bloodshot.ms(3000), 0.0)
+            mix.add_voice(v08,  bloodshot.ms(T_VO_08),  0, bloodshot.ms(6000), 0.5)
+
+            // Crisp cinema foley impacts locked to exact visual hits (ducks cleanly around speech)
+            mix.foley.lock_hit(bloodshot.ms(5350), 440.0, 0.0, .Tactile)
+            mix.foley.lock_hit(bloodshot.ms(6230), 493.88, 0.0, .Tactile)
+            mix.foley.lock_hit(bloodshot.ms(7110), 587.33, 0.0, .Accent)
+
+            mix.foley.proof_stamp(bloodshot.ms(T_SLAP_UNSUP), .Hero)       // UNSUPPORTED.
+            mix.foley.lock_hit(bloodshot.ms(13250), 196.0, 0.0, .Hero)     // SIGILL EXIT 132
+            mix.foley.verify_chime(bloodshot.ms(14750), .Accent)           // BLOOD_CPU=generic
+            mix.foley.proof_stamp(bloodshot.ms(T_VO_03B), .Accent)         // 1.7 MB
+
+            mix.foley.lock_hit(bloodshot.ms(28560), 220.0, 0.35, .Hero)    // DRIFT CAUGHT
+            mix.foley.proof_stamp(bloodshot.ms(T_SLAP_PROVED), .Hero)      // PROVED.
+
+            mix.foley.cascade_tick(bloodshot.ms(33600), 2, 0.2, .Accent)   // 53 MiB square
+            mix.foley.proof_stamp(bloodshot.ms(38100), .Hero)              // 93 MiB square slams around it!
+
+            mix.foley.proof_stamp(bloodshot.ms(T_VO_06), .Accent)          // TABLETOP CHAOS.
+            // Physical 3D D20 tabletop wooden/metal clacks locked to d20_pose landing times!
+            mix.foley.strike(bloodshot.ms(T_CUT_3D + 1150), audio.sfx.ModalMaterial.Wood, 340.0, 62.0, 0.80, -0.45, 0.26)
+            mix.foley.strike(bloodshot.ms(T_CUT_3D + 1156), audio.sfx.ModalMaterial.Metal, 1180.0, 22.0, 0.65, -0.45, 0.13)
+            mix.foley.strike(bloodshot.ms(T_CUT_3D + 1630), audio.sfx.ModalMaterial.Wood, 410.0, 46.0, 0.62, -0.42, 0.17)
+            mix.foley.strike(bloodshot.ms(T_CUT_3D + 1950), audio.sfx.ModalMaterial.Wood, 470.0, 32.0, 0.52, -0.40, 0.11)
+            mix.foley.verify_chime(bloodshot.ms(49800), .Hero)             // BOTH SPEAKERS CAPTURED
+
+            // Final mic-drop logo lock (clean chime decays well before 57.5s EOF)
+            mix.foley.proof_stamp(bloodshot.ms(55360), .Hero)
+            mix.foley.verify_chime(bloodshot.ms(55360), .Accent)
+
+            let bounced = mix.bounce_report()
+            bloodshot.write_wav_i16(out_wav, bounced.buffer)?
+            [bloodshot.AudioClip.single(out_wav)]
+        }
     }
 
-    // Act 2: Formal verification terminal typing + conform.drift catch + Proof.Proved stamp
-    mix.foley.whoosh(g.beat_ns(CUT_2_BEAT), 180.0, 420.0, 960.0, -0.3, 0.3, .Tactile)
-    for k in 0..6 {
-        mix.foley.key_press(g.beat_ns(25) + bloodshot.ms(k * 90), 0.25, .Tactile)
-    }
-    mix.foley.verify_chime(g.beat_ns(27), .Tactile)
-    mix.foley.verify_chime(g.beat_ns(29), .Tactile)
-    mix.foley.lock_hit(g.beat_ns(32), 220.0, -0.25, .Hero)       // conform.drift caught!
-    mix.foley.verify_chime(g.beat_ns(36), .Hero)                 // fixed -> 0 drift!
-    mix.foley.proof_stamp(g.beat_ns(39), .Hero)                  // 34/34 PASS
-
-    // Act 3: Hero memory bars + 53 MiB vs 93 MiB insight reveal
-    mix.foley.whoosh(g.beat_ns(CUT_3_BEAT), 200.0, 380.0, 880.0, -0.4, 0.4, .Tactile)
-    for i in 0..4 {
-        mix.foley.cascade_tick(g.beat_ns(47) + bloodshot.ms(i * 140), i + 1, -0.35 + 0.18 * i.to_f32(), .Tactile)
-    }
-    mix.foley.add_anticipation_riser(g.beat_s(54), 0.32, -22.0)
-    mix.foley.proof_stamp(g.beat_ns(54), .Hero)
-    mix.foley.verify_chime(g.beat_ns(58), .Accent)
-
-    // Act 4A: 3D D20 physical tabletop bounces (exact match to d20_pose landing times!)
-    let t_d20_start = g.beat_ns(CUT_4A_BEAT)
-    mix.foley.strike(t_d20_start + bloodshot.ms(1200), audio.sfx.ModalMaterial.Wood, 340.0, 65.0, 0.80, -0.42, 0.28)
-    mix.foley.strike(t_d20_start + bloodshot.ms(1205), audio.sfx.ModalMaterial.Metal, 1180.0, 22.0, 0.70, -0.42, 0.14)
-    mix.foley.strike(t_d20_start + bloodshot.ms(1700), audio.sfx.ModalMaterial.Wood, 410.0, 48.0, 0.65, -0.40, 0.18)
-    mix.foley.strike(t_d20_start + bloodshot.ms(2040), audio.sfx.ModalMaterial.Wood, 470.0, 32.0, 0.55, -0.38, 0.12)
-
-    // Overlapping [00:00:25] party turns + natural-20 bronze gong shimmer
-    mix.foley.cascade_tick(g.beat_ns(70), 0, 0.25, .Tactile)
-    mix.foley.cascade_tick(g.beat_ns(73), 2, 0.28, .Tactile)
-    mix.foley.cascade_tick(g.beat_ns(74), 4, 0.32, .Tactile)
-    mix.foley.verify_chime(g.beat_ns(76), .Hero)
-    mix.foley.add_bronze_gong(g.beat_ns(76), 0.14)
-
-    // Act 4B: Clean final settle hit on end card, leaving last 2.8 s fading gracefully to silence
-    mix.foley.proof_stamp(g.beat_ns(CUT_4B_BEAT) + bloodshot.ms(60), .Accent)
-
-    let bounced = mix.bounce_report()
-    bloodshot.write_wav_i16(wav_path, bounced.buffer)?
-    [bloodshot.AudioClip.single(wav_path)]
+    (move clips, move env_main, move env_thorin, move env_lyra)
 }
 
 // =============================================================================================
@@ -1315,7 +1268,17 @@ priv fn build_audio(wav_path: str) -> Vec<bloodshot.AudioClip> needs { std.sys.F
 
 priv fn build_scene(wav_path: Option<str>) -> bloodshot.Scene<ShowcaseRig>
     needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
-    let g = clock()
+    let _ = bloodshot.register_font_file(PATH_SERIF_BOLD, FONT_SERIF_BOLD)
+    let _ = bloodshot.register_font_file(PATH_SERIF_ITALIC, FONT_SERIF_ITALIC)
+    let .Some(ft_bold) = bloodshot.FaceTable.measure(FONT_SERIF_BOLD) else {
+        fail bloodshot.err(bloodshot.ErrorKind.Host, "failed to measure Georgia Bold FaceTable")
+    }
+    let .Some(ft_italic) = bloodshot.FaceTable.measure(FONT_SERIF_ITALIC) else {
+        fail bloodshot.err(bloodshot.ErrorKind.Host, "failed to measure Georgia Italic FaceTable")
+    }
+
+    let (clips, env_main, env_thorin, env_lyra) = build_audio_and_envelopes(wav_path)?
+
     let geom = bloodshot.Geometry3D {}
     let d20 = build_d20_mesh(mut geom)?
     let ring = geom.add(bloodshot.Mesh3D.ring(1.06, 1.28, 0.14, 0.02, 96))
@@ -1323,40 +1286,52 @@ priv fn build_scene(wav_path: Option<str>) -> bloodshot.Scene<ShowcaseRig>
     let card = geom.add(bloodshot.Mesh3D.panel())
 
     let rig = ShowcaseRig {
-        tb_kicker: bloodshot.TypeBox.measure(11.0, ui.FACE_SEMIBOLD)
-        tb_hero: bloodshot.TypeBox.measure(68.0, ui.FACE_BOLD)
-        tb_h1: bloodshot.TypeBox.measure(24.0, ui.FACE_SEMIBOLD)
-        tb_h2: bloodshot.TypeBox.measure(16.0, ui.FACE_MEDIUM)
-        tb_body: bloodshot.TypeBox.measure(13.5, ui.FACE_REGULAR)
-        tb_mono: bloodshot.TypeBox.measure(13.0, ui.FACE_TABULAR_MONO)
-        tb_log: bloodshot.TypeBox.measure(11.0, ui.FACE_TABULAR_MONO)
+        ft_bold: move ft_bold
+        ft_italic: move ft_italic
+        tb_mega: bloodshot.TypeBox.measure(102.0, FONT_SERIF_BOLD)
+        tb_big: bloodshot.TypeBox.measure(82.0, FONT_SERIF_BOLD)
+        tb_med_serif: bloodshot.TypeBox.measure(46.0, FONT_SERIF_BOLD)
+        tb_italic: bloodshot.TypeBox.measure(36.0, FONT_SERIF_ITALIC)
+        tb_num: bloodshot.TypeBox.measure(124.0, FONT_SERIF_BOLD)
+        tb_kicker: bloodshot.TypeBox.measure(12.0, ui.FACE_SEMIBOLD)
+        tb_mono: bloodshot.TypeBox.measure(13.5, ui.FACE_TABULAR_MONO)
+        tb_body: bloodshot.TypeBox.measure(14.5, ui.FACE_REGULAR)
         tb_small: bloodshot.TypeBox.measure(11.5, ui.FACE_MEDIUM)
-        tb_stat: bloodshot.TypeBox.measure(34.0, ui.FACE_BOLD)
+        env_main: move env_main
+        env_thorin: move env_thorin
+        env_lyra: move env_lyra
         d20, ring, sweep, card
     }
 
     let seq = bloodshot.Seq.new()
-    let _ = seq.beat("Act 1A: Blood Core on Pi 4")
-    seq.seek(g.beat_ns(CUT_1B_BEAT))
-    let _ = seq.beat("Act 1B: 5-Seam Pure-Blood Pipeline")
-    seq.seek(g.beat_ns(CUT_2_BEAT))
-    let _ = seq.beat("Act 2: Formal Verification (pkg/verify)")
-    seq.seek(g.beat_ns(CUT_3_BEAT))
-    let _ = seq.beat("Act 3: Discord DAVE E2EE & Pi 4 RAM")
-    seq.seek(g.beat_ns(CUT_4A_BEAT))
-    let _ = seq.beat("Act 4A: D&D Tabletop 3D d20 & Chronicle")
-    seq.seek(g.beat_ns(CUT_4B_BEAT))
-    let _ = seq.beat("Act 4B: End Card")
-    seq.seek(g.beat_ns(END_BEAT))
-
-    let clips: Vec<bloodshot.AudioClip> = match wav_path {
-        .Some(p) => build_audio(p)?
-        .None => []
-    }
+    let _ = seq.beat("Cold Open: Voice Waveform")
+    seq.seek(bloodshot.ms(T_VO_01B))
+    let _ = seq.beat("No GPU / No NPU / No Cloud")
+    seq.seek(bloodshot.ms(T_SLAP_UNSUP))
+    let _ = seq.beat("UNSUPPORTED.")
+    seq.seek(bloodshot.ms(T_VO_02B))
+    let _ = seq.beat("SIGILL Exit 132")
+    seq.seek(bloodshot.ms(T_VO_03A))
+    let _ = seq.beat("BLOOD_CPU=generic")
+    seq.seek(bloodshot.ms(T_VO_03B))
+    let _ = seq.beat("1.7 MB Pure Blood")
+    seq.seek(bloodshot.ms(T_VO_04A))
+    let _ = seq.beat("Formal Verification")
+    seq.seek(bloodshot.ms(T_SLAP_PROVED))
+    let _ = seq.beat("PROVED.")
+    seq.seek(bloodshot.ms(T_VO_05A))
+    let _ = seq.beat("53 MiB Inside 93 MiB")
+    seq.seek(bloodshot.ms(T_VO_06))
+    let _ = seq.beat("TABLETOP CHAOS.")
+    seq.seek(bloodshot.ms(T_CUT_3D))
+    let _ = seq.beat("3D MetalRT D20 & Stereo Overlap")
+    seq.seek(bloodshot.ms(T_CUT_OUTRO))
+    let _ = seq.beat("BLOOD-SCRIBE Outro")
+    seq.seek(bloodshot.ms(T_END))
 
     bloodshot.Scene<ShowcaseRig> {
         title: "Blood-Scribe Showcase"
-        duration_ns: g.beat_ns(END_BEAT)
+        duration_ns: bloodshot.ms(T_END)
         tl: seq.compile_timeline()?
         spec: bloodshot.CanvasSpec {
             deep: true
@@ -1365,16 +1340,30 @@ priv fn build_scene(wav_path: Option<str>) -> bloodshot.Scene<ShowcaseRig>
         rig: move rig
         geometry: move geom
         auto_glide: true
-        audio: clips
+        audio: move clips
+        fonts: [
+            bloodshot.FontSpec { slot: FONT_SERIF_BOLD, spec: PATH_SERIF_BOLD }
+            bloodshot.FontSpec { slot: FONT_SERIF_ITALIC, spec: PATH_SERIF_ITALIC }
+        ]
         cuts: [
-            g.beat_ns(CUT_1B_BEAT)
-            g.beat_ns(CUT_2_BEAT)
-            g.beat_ns(CUT_3_BEAT)
-            g.beat_ns(CUT_4A_BEAT)
-            g.beat_ns(CUT_4B_BEAT)
+            bloodshot.ms(T_VO_01B)
+            bloodshot.ms(T_VO_02A)
+            bloodshot.ms(T_SLAP_UNSUP)
+            bloodshot.ms(T_VO_02B)
+            bloodshot.ms(13250)
+            bloodshot.ms(T_VO_03A)
+            bloodshot.ms(T_VO_03B)
+            bloodshot.ms(T_VO_04A)
+            bloodshot.ms(28560)
+            bloodshot.ms(T_SLAP_PROVED)
+            bloodshot.ms(T_VO_05A)
+            bloodshot.ms(T_VO_06)
+            bloodshot.ms(T_CUT_3D)
+            bloodshot.ms(T_CUT_OUTRO)
+            bloodshot.ms(55360)
         ]
         holds: [
-            bloodshot.Span { start_ns: bloodshot.ms(43200), end_ns: g.beat_ns(END_BEAT) }
+            bloodshot.Span { start_ns: bloodshot.ms(56400), end_ns: bloodshot.ms(T_END) }
         ]
     }
 }
