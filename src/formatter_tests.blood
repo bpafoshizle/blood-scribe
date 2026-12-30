@@ -108,8 +108,7 @@ test "formatter: renders Obsidian YAML frontmatter and [HH:MM:SS] lines" {
     assert artifact.markdown.contains("  - Alice\n  - Bob\n")
     assert artifact.markdown.contains("stt_backend: \"groq/whisper-large-v3-turbo\"\n")
     assert artifact.markdown.contains("# Voice Transcript \u{2014} ops-standup (2026-12-29)\n\n")
-    assert artifact.markdown.contains("**[00:00:04] Alice:** Let's check the cluster status before we start.\n")
-    assert artifact.markdown.contains("**[00:00:09] Bob:** Looks green across all five nodes.\n")
+    assert artifact.markdown.contains("**[00:00:04] Alice:** Let's check the cluster status before we start.\n\n**[00:00:09] Bob:** Looks green across all five nodes.\n")
 }
 
 test "formatter: FileDirSink writes sanitized <session_id>.md" {

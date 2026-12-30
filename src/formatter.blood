@@ -195,13 +195,17 @@ pub fn format_markdown_artifact(
     if merged.is_empty() {
         out.push_str("_No speech detected._\n")
     } else {
-        for seg in merged {
+        for i in 0..merged.len() {
+            let seg = merged[i]
             let rel_ms = if seg.start_ms >= meta.session_start_ms {
                 seg.start_ms - meta.session_start_ms
             } else {
                 0
             }
             let ts_tag = format_relative_hms(rel_ms)
+            if i > 0 {
+                out.push_byte(10)
+            }
             out.push_str("**$ts_tag ${seg.speaker_name}:** ${seg.text}\n")
         }
     }
