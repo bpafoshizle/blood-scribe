@@ -1,6 +1,6 @@
-# Blood-Scribe Showcase Film v4 & Icon (Bloodshot — 3D Tabletop Miniatures + Cinema Edition)
+# Blood-Scribe Showcase Film v5 & Icon (Bloodshot — 3D Tabletop Miniatures + Cinema Edition)
 
-A 60.0-second, 1080p60 voice-driven showcase film and standalone 1024×1024 emblem icon written in pure Blood for [`anomalyco/bloodshot`](https://github.com/anomalyco/bloodshot), combining:
+A 61.5-second, 1080p60 voice-driven showcase film and standalone 1024×1024 emblem icon written in pure Blood for [`anomalyco/bloodshot`](https://github.com/anomalyco/bloodshot), combining:
 
 - **Stylized 3D Tabletop Miniatures (`props_party.blood`):** Painted-resin Paladin (armor, pauldrons, helm crest, gold kite shield, broadsword), Mage (pointed wizard hat, glowing amber crystal staff), Rogue (sculpted cowl hood, crimson sash, twin daggers), and the signature **Red-Robed Scribe** (SDF-carved hooded cowl with shadowed interior, parchment scroll with crimson script lines, animated glowing golden calligraphic quill, and three concentric crimson acoustic soundwave halo rings).
 - **Stylized 3D Hardware & Tech Props (`props_hw.blood`):**
@@ -36,8 +36,8 @@ BLOODSHOT_DENOISE=oidn ./scripts/bloodshot render blood_scribe_showcase target/b
 BLOODSHOT_DENOISE=oidn ./target/blood_scribe_icon --stills target/icon --at f0
 ```
 
-## Verification & QA Summary (v4)
+## Verification & QA Summary (v5)
 
-- **CPU Verifier (`--lint`):** `CLEAN` across all 3,600 frames (`0` findings, `0` warnings, `0` word collisions, `0` overflow, `0` contrast defects, `0` oscillations).
-- **Decoded Picture QA (`bloodshot qa`):** `passed: true`, `1920×1080 @ 60 fps`, `3,600` frames, `60.000 s`, BT.709 color tags, `0` WCAG 2.3.1 flash violations (`0` flash warnings), `0` black head/tail frames.
-- **Decoded Audio QA (`bloodshot qa`):** `passed: true` on all 11 checks (`-16.52 LUFS`, `-1.65 dBTP`, `0` clipped samples, `0` clicks, silent SOF `-92.71 dBFS` / EOF `-92.90 dBFS`).
+- **CPU Verifier (`--lint`):** `CLEAN` across all 3,690 frames (`0` findings, `0` warnings, `0` word collisions, `0` overflow, `0` contrast defects, `0` oscillations).
+- **Decoded Picture QA (`bloodshot qa`):** `passed: true`, `1920×1080 @ 60 fps`, `3,690` frames, `61.500 s`, BT.709 color tags, `0` WCAG 2.3.1 flash violations (`0` flash warnings), `0` black head/tail frames.
+- **Decoded Audio QA (`bloodshot qa`):** `passed: true` on all 11 checks (`-16.52 LUFS`, `-1.64 dBTP`, `0` clipped samples, `0` clicks, silent SOF `-92.71 dBFS` / EOF `-92.72 dBFS`).
