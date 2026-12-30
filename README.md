@@ -1,6 +1,12 @@
-# blood-scribe
+<p align="center">
+  <img src="assets/icon.png" alt="blood-scribe icon" width="180" />
+</p>
 
-A standalone, modular multi-stream speech transcription engine written in [Blood](https://github.com/anomalyco/blood) (`v0.0.26`).
+<h1 align="center">blood-scribe</h1>
+
+<p align="center">
+  A standalone, modular multi-stream speech transcription engine written in <a href="https://github.com/anomalyco/blood">Blood</a> (<code>v0.0.26</code>).
+</p>
 
 `blood-scribe` accepts concurrent, multi-speaker audio streams (Opus or raw PCM) over a framed TCP protocol or from standalone fixture files, isolates per-speaker utterances, transcribes them via a concurrent STT worker pool, and renders speaker-attributed Markdown Transcript Artifacts with YAML frontmatter.
 

@@ -1,0 +1,304 @@
+/// Stylized miniature 3D hardware & tech props for the Blood-Scribe showcase:
+/// Raspberry Pi 4 (green PCB, Cortex-A72 SoC, USB/Ethernet ports, 40-pin gold GPIO, status LED),
+/// Dual-fan GPU, Gold-pinned NPU, SDF-blended Cloud, Matrix Cube, and Coiled Python Serpent.
+namespace bloodshot.blood_scribe_showcase
+
+priv fn hw_v3(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+@derive(Copy)
+pub struct HwBank {
+    // Raspberry Pi 4 components
+    pub pi_pcb: bloodshot.MeshId
+    pub pi_metal: bloodshot.MeshId
+    pub pi_dark: bloodshot.MeshId
+    pub pi_gold: bloodshot.MeshId
+    pub pi_led: bloodshot.MeshId
+    // GPU, NPU, Cloud
+    pub gpu_shroud: bloodshot.MeshId
+    pub gpu_fan: bloodshot.MeshId
+    pub gpu_gold: bloodshot.MeshId
+    pub npu_body: bloodshot.MeshId
+    pub npu_die: bloodshot.MeshId
+    pub npu_pins: bloodshot.MeshId
+    pub cloud: bloodshot.MeshId
+    // Matrix cube & Python serpent
+    pub mat_cube: bloodshot.MeshId
+    pub python_snake: bloodshot.MeshId
+    // Red slash bar (3D physical crimson strike-through)
+    pub slash_bar: bloodshot.MeshId
+}
+
+// =============================================================================================
+// Raspberry Pi 4 (Centered on origin, PCB thickness 0.055 along Y, 1.70 x 1.12 footprint)
+// =============================================================================================
+
+priv fn build_pi_pcb() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_beveled_box(hw_v3(1.70, 0.055, 1.12), 0.018, 2, bloodshot.Transform3D.at(hw_v3(0.0, 0.028, 0.0)))
+    m
+}
+
+priv fn build_pi_metal() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Brushed aluminum Broadcom BCM2711 (Cortex-A72) SoC heat-spreader in center-left
+    m.push_beveled_box(hw_v3(0.32, 0.045, 0.32), 0.008, 1, bloodshot.Transform3D.at(hw_v3(-0.18, 0.078, 0.06)))
+    // Shielded Wi-Fi / BT metallic RF can on top-left
+    m.push_beveled_box(hw_v3(0.28, 0.055, 0.22), 0.008, 1, bloodshot.Transform3D.at(hw_v3(-0.62, 0.082, -0.22)))
+    // Right-edge metallic port bank: Gigabit Ethernet + 2x Dual USB-A blocks!
+    m.push_beveled_box(hw_v3(0.36, 0.26, 0.30), 0.014, 1, bloodshot.Transform3D.at(hw_v3(0.72, 0.185, -0.34)))
+    m.push_beveled_box(hw_v3(0.32, 0.28, 0.26), 0.014, 1, bloodshot.Transform3D.at(hw_v3(0.73, 0.195, 0.02)))
+    m.push_beveled_box(hw_v3(0.32, 0.28, 0.26), 0.014, 1, bloodshot.Transform3D.at(hw_v3(0.73, 0.195, 0.36)))
+    // Front edge: USB-C power + 2x micro-HDMI ports
+    m.push_beveled_box(hw_v3(0.18, 0.075, 0.14), 0.010, 1, bloodshot.Transform3D.at(hw_v3(-0.56, 0.092, 0.50)))
+    m.push_beveled_box(hw_v3(0.14, 0.065, 0.12), 0.008, 1, bloodshot.Transform3D.at(hw_v3(-0.24, 0.088, 0.51)))
+    m.push_beveled_box(hw_v3(0.14, 0.065, 0.12), 0.008, 1, bloodshot.Transform3D.at(hw_v3(0.02, 0.088, 0.51)))
+    m
+}
+
+priv fn build_pi_dark() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Black LPDDR4 RAM package beside SoC
+    m.push_beveled_box(hw_v3(0.26, 0.036, 0.18), 0.006, 1, bloodshot.Transform3D.at(hw_v3(0.22, 0.074, 0.06)))
+    // Black plastic GPIO header base strip along back edge
+    m.push_beveled_box(hw_v3(1.04, 0.06, 0.11), 0.006, 1, bloodshot.Transform3D.at(hw_v3(-0.18, 0.085, -0.45)))
+    // Camera / Display ribbon connectors
+    m.push_beveled_box(hw_v3(0.07, 0.09, 0.36), 0.005, 1, bloodshot.Transform3D.at(hw_v3(-0.74, 0.10, 0.18)))
+    m.push_beveled_box(hw_v3(0.07, 0.09, 0.36), 0.005, 1, bloodshot.Transform3D.at(hw_v3(0.14, 0.10, 0.36)))
+    m
+}
+
+priv fn build_pi_gold() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // 2 x 20 gold GPIO header pins along back edge
+    for i in 0..20 {
+        let px = -0.66 + i.to_f32() * 0.0505
+        m.push_tube(
+            hw_v3(px, 0.11, -0.478), hw_v3(px, 0.22, -0.478),
+            bloodshot.TubeOptions { r0: 0.008, r1: 0.007, segments: 6, cap: true },
+        )
+        m.push_tube(
+            hw_v3(px, 0.11, -0.422), hw_v3(px, 0.22, -0.422),
+            bloodshot.TubeOptions { r0: 0.008, r1: 0.007, segments: 6, cap: true },
+        )
+    }
+    // 4 brass corner mounting rings
+    let corners: [bloodshot.V3; 4] = [
+        hw_v3(-0.76, 0.06, -0.47), hw_v3(0.46, 0.06, -0.47)
+        hw_v3(-0.76, 0.06, 0.47),  hw_v3(0.46, 0.06, 0.47)
+    ]
+    let ring = bloodshot.Mesh3D.ring(0.028, 0.052, 0.014, 0.003, 16)
+    for i in 0..4 {
+        m.push_mesh(ring, bloodshot.Transform3D.at(corners[i]))
+    }
+    m
+}
+
+// =============================================================================================
+// Stylized Dual-Fan GPU, Gold-Pinned NPU, and Smooth SDF Cloud
+// =============================================================================================
+
+priv fn build_gpu_shroud() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Main beveled dual-slot matte shroud
+    m.push_beveled_box(hw_v3(1.86, 0.86, 0.28), 0.04, 2, bloodshot.Transform3D {})
+    // Two raised fan bezel rings on front (+Z)
+    let bezel = bloodshot.Mesh3D.ring(0.30, 0.35, 0.05, 0.008, 32)
+    let rot_z = bloodshot.Transform3D {}.pitch(std.f32.PI * 0.5)
+    m.push_mesh(bezel, bloodshot.Transform3D.at(hw_v3(-0.44, 0.0, 0.15)).compose(rot_z))
+    m.push_mesh(bezel, bloodshot.Transform3D.at(hw_v3(0.44, 0.0, 0.15)).compose(rot_z))
+    // Steel I/O bracket on left
+    m.push_beveled_box(hw_v3(0.05, 0.96, 0.32), 0.008, 1, bloodshot.Transform3D.at(hw_v3(-0.95, -0.02, 0.0)))
+    m
+}
+
+priv fn build_gpu_fan() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Central hub + 7 swept fan blades around Z axis
+    let hub = bloodshot.Mesh3D.cylinder(0.09, 0.05, 20, true)
+    m.push_mesh(hub, bloodshot.Transform3D {}.pitch(std.f32.PI * 0.5))
+    for i in 0..7 {
+        let a = i.to_f32() * std.f32.TAU / 7.0
+        let c = std.f32.cos(a)
+        let s = std.f32.sin(a)
+        let xf = bloodshot.Transform3D.at(hw_v3(c * 0.18, s * 0.18, 0.0))
+            .rotated_about(hw_v3(0.0, 0.0, 1.0), a)
+            .pitch(0.42)
+        m.push_beveled_box(hw_v3(0.20, 0.065, 0.018), 0.004, 1, xf)
+    }
+    m
+}
+
+priv fn build_gpu_gold() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // PCIe gold edge finger bar along bottom
+    m.push_beveled_box(hw_v3(0.92, 0.10, 0.04), 0.008, 1, bloodshot.Transform3D.at(hw_v3(-0.18, -0.47, 0.0)))
+    m
+}
+
+priv fn build_npu_body() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_beveled_box(hw_v3(0.96, 0.14, 0.96), 0.03, 2, bloodshot.Transform3D {})
+    m
+}
+
+priv fn build_npu_die() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_beveled_box(hw_v3(0.48, 0.05, 0.48), 0.012, 1, bloodshot.Transform3D.at(hw_v3(0.0, 0.09, 0.0)))
+    m
+}
+
+priv fn build_npu_pins() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for i in 0..8 {
+        let p = -0.35 + i.to_f32() * 0.10
+        m.push_beveled_box(hw_v3(0.036, 0.04, 0.12), 0.005, 1, bloodshot.Transform3D.at(hw_v3(p, -0.02, 0.52)))
+        m.push_beveled_box(hw_v3(0.036, 0.04, 0.12), 0.005, 1, bloodshot.Transform3D.at(hw_v3(p, -0.02, -0.52)))
+        m.push_beveled_box(hw_v3(0.12, 0.04, 0.036), 0.005, 1, bloodshot.Transform3D.at(hw_v3(0.52, -0.02, p)))
+        m.push_beveled_box(hw_v3(0.12, 0.04, 0.036), 0.005, 1, bloodshot.Transform3D.at(hw_v3(-0.52, -0.02, p)))
+    }
+    m
+}
+
+priv fn build_cloud() -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    // Smooth Pixar-style sculpted cloud using Bloodshot SDF SmoothUnion!
+    let ops: Vec<bloodshot.SdfOp3D> = [
+        .Sphere { center: hw_v3(-0.50, -0.08, 0.0), radius: 0.34 }
+        .Sphere { center: hw_v3(-0.18, 0.18, 0.04), radius: 0.44 }
+        .SmoothUnion { k: 0.18 }
+        .Sphere { center: hw_v3(0.24, 0.10, -0.02), radius: 0.38 }
+        .SmoothUnion { k: 0.18 }
+        .Sphere { center: hw_v3(0.56, -0.10, 0.02), radius: 0.30 }
+        .SmoothUnion { k: 0.16 }
+        .Box { center: hw_v3(0.02, -0.22, 0.0), half: hw_v3(0.58, 0.16, 0.24), radius: 0.10 }
+        .SmoothUnion { k: 0.14 }
+    ]
+    bloodshot.sdf_mesh(ops.view_of(), bloodshot.SdfGrid3D {
+        min: hw_v3(-1.1, -0.65, -0.65)
+        max: hw_v3(1.1, 0.85, 0.65)
+        nx: 44u32, ny: 30u32, nz: 26u32
+    })?
+}
+
+priv fn build_python_snake() -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    // Seamless, glossy sculpted coiled emerald Python serpent via SDF Capsules + SmoothUnion!
+    let ops: Vec<bloodshot.SdfOp3D> = []
+    let n: u64 = 24
+    let prev = hw_v3(0.42, 0.08, 0.0)
+    for i in 1..(n + 1) {
+        let u = i.to_f32() / n.to_f32()
+        let ang = u * 2.20 * std.f32.TAU
+        let rad = 0.42 * (1.0 - 0.56 * u) + 0.05 * std.f32.sin(u * std.f32.PI)
+        let y = 0.08 + 0.88 * u * u
+        let cur = if i == n {
+            hw_v3(prev.x + 0.08, prev.y + 0.03, prev.z + 0.18)
+        } else {
+            hw_v3(rad * std.f32.cos(ang), y, rad * std.f32.sin(ang))
+        }
+        let r = if i == n { 0.095 } else { 0.082 * (0.50 + 0.50 * std.f32.sin(u * std.f32.PI * 0.88)) }
+        ops.push(.Capsule { a: prev, b: cur, radius: r })
+        if i > 1 {
+            ops.push(.SmoothUnion { k: 0.055 })
+        }
+        prev = cur
+    }
+    bloodshot.sdf_mesh(ops.view_of(), bloodshot.SdfGrid3D {
+        min: hw_v3(-0.65, -0.08, -0.65)
+        max: hw_v3(0.65, 1.25, 0.65)
+        nx: 46u32, ny: 48u32, nz: 46u32
+    })?
+}
+
+pub fn build_hw_bank(mut g: bloodshot.Geometry3D) -> HwBank fails { bloodshot.Error } {
+    let cloud_m = build_cloud()?
+    let snake_m = build_python_snake()?
+    HwBank {
+        pi_pcb: g.add(build_pi_pcb())
+        pi_metal: g.add(build_pi_metal())
+        pi_dark: g.add(build_pi_dark())
+        pi_gold: g.add(build_pi_gold())
+        pi_led: g.add(bloodshot.Mesh3D.sphere(0.036, 1))
+        gpu_shroud: g.add(build_gpu_shroud())
+        gpu_fan: g.add(build_gpu_fan())
+        gpu_gold: g.add(build_gpu_gold())
+        npu_body: g.add(build_npu_body())
+        npu_die: g.add(build_npu_die())
+        npu_pins: g.add(build_npu_pins())
+        cloud: g.add(move cloud_m)
+        mat_cube: g.add(bloodshot.Mesh3D.slab_segs(hw_v3(0.24, 0.24, 0.24), 0.032, 2))
+        python_snake: g.add(move snake_m)
+        slash_bar: g.add(bloodshot.Mesh3D.slab_segs(hw_v3(2.2, 0.11, 0.08), 0.025, 2))
+    }
+}
+
+/// Draws the modeled Raspberry Pi 4 at `xf`, with `led_color` + `led_emit` driving its status LED.
+pub fn draw_pi4(
+    mut s: bloodshot.Scene3D,
+    hw: HwBank,
+    xf: bloodshot.Transform3D,
+    led_emit: bloodshot.V3,
+) {
+    // Classic Pi emerald-green solder-mask PCB
+    s.instance(hw.pi_pcb, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.045, 0.28, 0.11), roughness: 0.32, base_ior: 1.50
+        clearcoat: 0.55, coat_roughness: 0.14
+    })
+    // Brushed aluminum ports + Cortex-A72 SoC heat-spreader
+    s.instance(hw.pi_metal, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.76, 0.78, 0.82), metallic: 1.0, roughness: 0.22
+    })
+    // Matte-black silicon chips & GPIO shroud
+    s.instance(hw.pi_dark, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.04, 0.042, 0.048), roughness: 0.45
+    })
+    // Gold GPIO pins & mounting pads
+    s.instance(hw.pi_gold, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.92, 0.70, 0.24), metallic: 1.0, roughness: 0.20
+    })
+    // Emissive status LED near front-left power corner
+    let led_xf = xf.compose(bloodshot.Transform3D.at(hw_v3(-0.74, 0.075, 0.40)))
+    s.instance(hw.pi_led, led_xf, bloodshot.Material3D {
+        albedo: hw_v3(0.0, 0.0, 0.0), base_ior: 1.0, emission: led_emit
+    })
+}
+
+/// Draws the dual-fan GPU at `xf` with spinning fans (`spin_rad`).
+pub fn draw_gpu(mut s: bloodshot.Scene3D, hw: HwBank, xf: bloodshot.Transform3D, spin_rad: f32) {
+    s.instance(hw.gpu_shroud, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.08, 0.085, 0.098), metallic: 0.35, roughness: 0.32, clearcoat: 0.25
+    })
+    s.instance(hw.gpu_gold, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.92, 0.72, 0.26), metallic: 1.0, roughness: 0.22
+    })
+    let fan_mat = bloodshot.Material3D {
+        albedo: hw_v3(0.16, 0.17, 0.20), metallic: 0.4, roughness: 0.36
+    }
+    let f1 = xf.compose(bloodshot.Transform3D.at(hw_v3(-0.44, 0.0, 0.14)).rotated_about(hw_v3(0.0, 0.0, 1.0), spin_rad))
+    let f2 = xf.compose(bloodshot.Transform3D.at(hw_v3(0.44, 0.0, 0.14)).rotated_about(hw_v3(0.0, 0.0, 1.0), -spin_rad))
+    s.instance(hw.gpu_fan, f1, fan_mat.clone())
+    s.instance(hw.gpu_fan, f2, fan_mat)
+}
+
+/// Draws the gold-pinned NPU chip at `xf`.
+pub fn draw_npu(mut s: bloodshot.Scene3D, hw: HwBank, xf: bloodshot.Transform3D) {
+    s.instance(hw.npu_body, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.06, 0.065, 0.078), roughness: 0.36, clearcoat: 0.30
+    })
+    s.instance(hw.npu_die, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.72, 0.76, 0.84), metallic: 1.0, roughness: 0.16
+    })
+    s.instance(hw.npu_pins, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.92, 0.70, 0.22), metallic: 1.0, roughness: 0.20
+    })
+}
+
+/// Draws a glowing crimson diagonal 3D strike-through slash across a prop (`progress: 0..1`).
+pub fn draw_red_slash(mut s: bloodshot.Scene3D, hw: HwBank, center: bloodshot.V3, scale_x: f32, progress: f32) {
+    if progress <= 0.02 { return }
+    let xf = bloodshot.Transform3D.at(center)
+        .rotated_about(hw_v3(0.0, 0.0, 1.0), 0.58)
+        .scaled(scale_x * progress, 1.0, 1.0)
+    s.instance(hw.slash_bar, xf, bloodshot.Material3D {
+        albedo: hw_v3(0.0, 0.0, 0.0), base_ior: 1.0
+        emission: hw_v3(6.5, 0.35, 0.38)
+    })
+}

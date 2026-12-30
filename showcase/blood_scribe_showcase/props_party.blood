@@ -1,0 +1,539 @@
+/// Stylized D&D tabletop miniature props (painted-resin finish on dark beveled 28mm bases):
+/// Paladin (shield + broadsword), Mage (pointed hat + glowing crystal staff), Rogue (hood + twin
+/// daggers), Red-Robed Scribe (hooded crimson robe + parchment scroll + glowing gold quill +
+/// soundwave halo), Tavern Table, Ale Mugs, Candle, and Beveled Dragon-Blood & Gold D20.
+namespace bloodshot.blood_scribe_showcase
+
+priv fn pt_v3(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv fn pt_p(r: f32, h: f32) -> bloodshot.Profile3D { bloodshot.profile3d(r, h) }
+priv fn pt2(x: f32, y: f32) -> bloodshot.Point2 { bloodshot.Point2 { x, y } }
+
+@derive(Copy)
+pub struct PartyBank {
+    // Shared tabletop miniature pedestal & gold rim
+    pub mini_base: bloodshot.MeshId
+    pub mini_rim: bloodshot.MeshId
+    // Paladin
+    pub paladin_body: bloodshot.MeshId
+    pub paladin_trim: bloodshot.MeshId
+    pub paladin_shield: bloodshot.MeshId
+    pub paladin_sword: bloodshot.MeshId
+    // Mage
+    pub mage_body: bloodshot.MeshId
+    pub mage_hat: bloodshot.MeshId
+    pub mage_staff: bloodshot.MeshId
+    pub mage_orb: bloodshot.MeshId
+    // Rogue
+    pub rogue_body: bloodshot.MeshId
+    pub rogue_sash: bloodshot.MeshId
+    pub rogue_dagger: bloodshot.MeshId
+    // Red-Robed Scribe (hero icon & tavern listener!)
+    pub scribe_robe: bloodshot.MeshId
+    pub scribe_hood: bloodshot.MeshId
+    pub scribe_cord: bloodshot.MeshId
+    pub scribe_face: bloodshot.MeshId
+    pub scribe_scroll: bloodshot.MeshId
+    pub scribe_ink: bloodshot.MeshId
+    pub scribe_quill_vane: bloodshot.MeshId
+    pub scribe_quill_tip: bloodshot.MeshId
+    pub halo_ring: bloodshot.MeshId
+    // Tavern & D20
+    pub tavern_table: bloodshot.MeshId
+    pub mug: bloodshot.MeshId
+    pub candle: bloodshot.MeshId
+    pub flame: bloodshot.MeshId
+    pub d20: bloodshot.MeshId
+    pub brass_ring: bloodshot.MeshId
+    pub sweep: bloodshot.MeshId
+    pub card: bloodshot.MeshId
+}
+
+// =============================================================================================
+// Shared 28mm Beveled Miniature Pedestal Base
+// =============================================================================================
+
+priv fn build_mini_base() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.0, 0.0), pt_p(0.42, 0.0), pt_p(0.42, 0.025)
+        pt_p(0.38, 0.088), pt_p(0.35, 0.095), pt_p(0.0, 0.095)
+    ], bloodshot.LatheOptions { segments: 36u32, crease_deg: 30.0, arclen_uv: true, arclen_skip_caps: false })
+}
+
+// =============================================================================================
+// Paladin Miniature (Heavy Armor, Pauldrons, Crested Helm, Extruded Kite Shield, Broadsword)
+// =============================================================================================
+
+priv fn build_paladin_body() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.0, 0.095), pt_p(0.24, 0.095), pt_p(0.25, 0.34)
+        pt_p(0.20, 0.52), pt_p(0.27, 0.86), pt_p(0.22, 0.96)
+        pt_p(0.11, 0.98), pt_p(0.11, 1.04)
+        // Greathelm head
+        pt_p(0.175, 1.08), pt_p(0.18, 1.24), pt_p(0.15, 1.33), pt_p(0.0, 1.36)
+    ], bloodshot.LatheOptions { segments: 28u32, crease_deg: 32.0, arclen_uv: true, arclen_skip_caps: false })
+    // Sculpted armor shoulder pauldrons
+    let p_l = bloodshot.Mesh3D.sphere(0.135, 1)
+    m.push_mesh(p_l, bloodshot.Transform3D.at(pt_v3(-0.27, 0.87, 0.0)).scaled(1.15, 0.85, 1.0))
+    m.push_mesh(p_l, bloodshot.Transform3D.at(pt_v3(0.27, 0.87, 0.0)).scaled(1.15, 0.85, 1.0))
+    m
+}
+
+priv fn build_paladin_trim() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Iconic vertical knight helm crest plume
+    let crest_pts: [bloodshot.Point2; 6] = [
+        pt2(-0.02, 0.0), pt2(0.16, 0.04), pt2(0.22, 0.16)
+        pt2(0.06, 0.24), pt2(-0.14, 0.14), pt2(-0.10, 0.02)
+    ]
+    let holes: [Vec<bloodshot.Point2>; 0] = []
+    let crest = bloodshot.Mesh3D.extrude_polygon(crest_pts, holes, bloodshot.ExtrudeOptions {
+        depth: 0.045, bevel: 0.008, bevel_segments: 1u32, hole_bevel: .None, uv_scale: 1.0, centered: true
+    })
+    m.push_mesh(crest, bloodshot.Transform3D.at(pt_v3(0.0, 1.28, -0.02)).yaw(std.f32.PI * 0.5))
+    // Waist belt buckle & visor slit trim
+    let belt = bloodshot.Mesh3D.ring(0.195, 0.225, 0.06, 0.008, 28)
+    m.push_mesh(belt, bloodshot.Transform3D.at(pt_v3(0.0, 0.52, 0.0)))
+    m
+}
+
+priv fn build_paladin_shield() -> bloodshot.Mesh3D {
+    let pts: [bloodshot.Point2; 6] = [
+        pt2(-0.22, 0.24), pt2(0.22, 0.24), pt2(0.24, 0.02)
+        pt2(0.12, -0.24), pt2(0.0, -0.34), pt2(-0.12, -0.24)
+    ]
+    let holes: [Vec<bloodshot.Point2>; 0] = []
+    bloodshot.Mesh3D.extrude_polygon(pts, holes, bloodshot.ExtrudeOptions {
+        depth: 0.065, bevel: 0.014, bevel_segments: 2u32, hole_bevel: .None, uv_scale: 1.0, centered: true
+    })
+}
+
+priv fn build_paladin_sword() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Pommel + grip + crossguard + long tapered broadsword blade
+    m.push_tube(pt_v3(0.0, -0.22, 0.0), pt_v3(0.0, 0.0, 0.0), bloodshot.TubeOptions { r0: 0.024, r1: 0.022, segments: 10, cap: true })
+    m.push_beveled_box(pt_v3(0.26, 0.045, 0.05), 0.01, 1, bloodshot.Transform3D.at(pt_v3(0.0, 0.02, 0.0)))
+    let blade_pts: [bloodshot.Point2; 5] = [
+        pt2(-0.048, 0.04), pt2(0.048, 0.04), pt2(0.036, 0.72), pt2(0.0, 0.88), pt2(-0.036, 0.72)
+    ]
+    let holes: [Vec<bloodshot.Point2>; 0] = []
+    let blade = bloodshot.Mesh3D.extrude_polygon(blade_pts, holes, bloodshot.ExtrudeOptions {
+        depth: 0.028, bevel: 0.008, bevel_segments: 1u32, hole_bevel: .None, uv_scale: 1.0, centered: true
+    })
+    m.push_mesh(blade, bloodshot.Transform3D {})
+    m
+}
+
+// =============================================================================================
+// Mage Miniature (Sweeping Robe, Pointed Wizard Hat, Staff + Glowing Amber Crystal Orb)
+// =============================================================================================
+
+priv fn build_mage_body() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.0, 0.095), pt_p(0.31, 0.095), pt_p(0.28, 0.28)
+        pt_p(0.20, 0.56), pt_p(0.23, 0.78), pt_p(0.21, 0.89), pt_p(0.14, 0.96)
+        pt_p(0.11, 1.00), pt_p(0.15, 1.08), pt_p(0.145, 1.17), pt_p(0.0, 1.21)
+    ], bloodshot.LatheOptions { segments: 36u32, crease_deg: 62.0, arclen_uv: true, arclen_skip_caps: false })
+}
+
+priv fn build_mage_hat() -> bloodshot.Mesh3D {
+    // Classic wide-brimmed pointed wizard hat
+    bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.13, 0.0), pt_p(0.36, -0.02), pt_p(0.37, 0.01), pt_p(0.18, 0.08)
+        pt_p(0.15, 0.20), pt_p(0.08, 0.38), pt_p(0.01, 0.56), pt_p(0.0, 0.57)
+    ], bloodshot.LatheOptions { segments: 32u32, crease_deg: 32.0, arclen_uv: true, arclen_skip_caps: false })
+}
+
+priv fn build_mage_staff() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_tube(pt_v3(0.0, 0.095, 0.0), pt_v3(0.0, 1.24, 0.0), bloodshot.TubeOptions { r0: 0.024, r1: 0.028, segments: 10, cap: true })
+    // Crescent cradle prongs around the glowing orb
+    let prong = bloodshot.Mesh3D.ring(0.11, 0.14, 0.032, 0.006, 20)
+    m.push_mesh(prong, bloodshot.Transform3D.at(pt_v3(0.0, 1.36, 0.0)).pitch(std.f32.PI * 0.5))
+    m
+}
+
+// =============================================================================================
+// Rogue Miniature (Sleek Hooded Cloak, Crimson Sash, Twin Curved Daggers)
+// =============================================================================================
+
+priv fn build_rogue_body() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.0, 0.095), pt_p(0.25, 0.095), pt_p(0.21, 0.36)
+        pt_p(0.16, 0.58), pt_p(0.21, 0.80), pt_p(0.19, 0.90), pt_p(0.13, 0.97)
+        pt_p(0.15, 1.04), pt_p(0.15, 1.14), pt_p(0.0, 1.18)
+    ], bloodshot.LatheOptions { segments: 32u32, crease_deg: 62.0, arclen_uv: true, arclen_skip_caps: false })
+}
+
+priv fn build_rogue_dagger() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    m.push_tube(pt_v3(0.0, -0.14, 0.0), pt_v3(0.0, 0.0, 0.0), bloodshot.TubeOptions { r0: 0.018, r1: 0.018, segments: 8, cap: true })
+    let pts: [bloodshot.Point2; 5] = [
+        pt2(-0.032, 0.0), pt2(0.032, 0.0), pt2(0.042, 0.24), pt2(0.0, 0.44), pt2(-0.018, 0.22)
+    ]
+    let holes: [Vec<bloodshot.Point2>; 0] = []
+    let blade = bloodshot.Mesh3D.extrude_polygon(pts, holes, bloodshot.ExtrudeOptions {
+        depth: 0.02, bevel: 0.005, bevel_segments: 1u32, hole_bevel: .None, uv_scale: 1.0, centered: true
+    })
+    m.push_mesh(blade, bloodshot.Transform3D {})
+    m
+}
+
+// =============================================================================================
+// Red-Robed Scribe (Deep Hooded Crimson Robe, Parchment Scroll, Glowing Gold Quill, Halo Rings)
+// =============================================================================================
+
+priv fn build_scribe_robe() -> bloodshot.Mesh3D {
+    // Smooth flaring monastic robe with curved draped shoulders (no sharp cone ledge!)
+    bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.0, 0.095), pt_p(0.36, 0.095), pt_p(0.33, 0.24)
+        pt_p(0.25, 0.48), pt_p(0.22, 0.60), pt_p(0.25, 0.76)
+        pt_p(0.26, 0.86), pt_p(0.22, 0.94), pt_p(0.16, 1.00), pt_p(0.0, 1.02)
+    ], bloodshot.LatheOptions { segments: 44u32, crease_deg: 68.0, arclen_uv: true, arclen_skip_caps: false })
+}
+
+priv fn build_scribe_hood() -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    // Sleek sculpted hooded cowl with smooth flowing back drape (no topknot bump!) and
+    // glass-smooth carved arched front face recess via high-res SDF SmoothSubtract.
+    let ops: Vec<bloodshot.SdfOp3D> = [
+        // Subtle draped shoulder cowl tucked back cleanly behind the scroll
+        .Capsule { a: pt_v3(-0.14, 0.94, -0.04), b: pt_v3(0.14, 0.94, -0.04), radius: 0.13 }
+        // Main hood dome framing the head
+        .Sphere { center: pt_v3(0.0, 1.19, -0.01), radius: 0.245 }
+        .SmoothUnion { k: 0.085 }
+        // Flowing pointed monastic cowl tail sweeping back (smooth silhouette, never pokes up as a ball)
+        .Capsule { a: pt_v3(0.0, 1.22, -0.04), b: pt_v3(0.0, 1.31, -0.19), radius: 0.13 }
+        .SmoothUnion { k: 0.11 }
+        // Gentle overhanging cowl brow lip
+        .Sphere { center: pt_v3(0.0, 1.28, 0.08), radius: 0.135 }
+        .SmoothUnion { k: 0.075 }
+        // Carve out the deep arched face cavity on +Z
+        .Capsule { a: pt_v3(0.0, 1.09, 0.19), b: pt_v3(0.0, 1.22, 0.19), radius: 0.148 }
+        .SmoothSubtract { k: 0.044 }
+        .Sphere { center: pt_v3(0.0, 1.16, 0.13), radius: 0.155 }
+        .SmoothSubtract { k: 0.036 }
+    ]
+    bloodshot.sdf_mesh(ops.view_of(), bloodshot.SdfGrid3D {
+        min: pt_v3(-0.40, 0.74, -0.40)
+        max: pt_v3(0.40, 1.54, 0.36)
+        nx: 64u32, ny: 64u32, nz: 58u32
+    })?
+}
+
+priv fn build_scribe_scroll() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Unfurled parchment sheet + top & bottom rolled wooden rods
+    m.push_beveled_box(pt_v3(0.42, 0.022, 0.54), 0.005, 1, bloodshot.Transform3D {})
+    m.push_tube(pt_v3(-0.24, 0.018, -0.27), pt_v3(0.24, 0.018, -0.27), bloodshot.TubeOptions { r0: 0.034, r1: 0.034, segments: 14, cap: true })
+    m.push_tube(pt_v3(-0.24, 0.018, 0.27), pt_v3(0.24, 0.018, 0.27), bloodshot.TubeOptions { r0: 0.034, r1: 0.034, segments: 14, cap: true })
+    m
+}
+
+priv fn build_scribe_ink() -> bloodshot.Mesh3D {
+    // Stylized crimson-ink transcription lines written on the scroll face!
+    let m = bloodshot.Mesh3D {}
+    m.push_beveled_box(pt_v3(0.28, 0.008, 0.024), 0.002, 1, bloodshot.Transform3D.at(pt_v3(-0.02, 0.014, -0.14)))
+    m.push_beveled_box(pt_v3(0.24, 0.008, 0.024), 0.002, 1, bloodshot.Transform3D.at(pt_v3(-0.04, 0.014, -0.05)))
+    m.push_beveled_box(pt_v3(0.30, 0.008, 0.024), 0.002, 1, bloodshot.Transform3D.at(pt_v3(-0.01, 0.014, 0.04)))
+    m.push_beveled_box(pt_v3(0.18, 0.008, 0.024), 0.002, 1, bloodshot.Transform3D.at(pt_v3(-0.07, 0.014, 0.13)))
+    m
+}
+
+priv fn build_scribe_quill_vane() -> bloodshot.Mesh3D {
+    // Graceful curved calligraphic plume with delicate barb notches (not a boxy diamond!)
+    let pts: [bloodshot.Point2; 15] = [
+        pt2(0.01, 0.18)
+        pt2(0.075, 0.28)
+        pt2(0.115, 0.42)
+        pt2(0.088, 0.47)
+        pt2(0.132, 0.54)
+        pt2(0.142, 0.68)
+        pt2(0.125, 0.80)
+        pt2(0.175, 0.94)
+        pt2(0.085, 0.86)
+        pt2(0.032, 0.72)
+        pt2(0.048, 0.64)
+        pt2(0.012, 0.56)
+        pt2(-0.010, 0.40)
+        pt2(-0.008, 0.28)
+        pt2(-0.002, 0.18)
+    ]
+    let holes: [Vec<bloodshot.Point2>; 0] = []
+    let vane = bloodshot.Mesh3D.extrude_polygon(pts, holes, bloodshot.ExtrudeOptions {
+        depth: 0.014, bevel: 0.005, bevel_segments: 2u32, hole_bevel: .None, uv_scale: 1.0, centered: true
+    })
+    // Tapered central quill spine (rachis) curving up through the feather vane
+    vane.push_tube(pt_v3(0.01, 0.18, 0.0), pt_v3(0.048, 0.50, 0.0), bloodshot.TubeOptions { r0: 0.015, r1: 0.012, segments: 10, cap: true })
+    vane.push_tube(pt_v3(0.048, 0.50, 0.0), pt_v3(0.118, 0.82, 0.0), bloodshot.TubeOptions { r0: 0.012, r1: 0.007, segments: 10, cap: true })
+    vane
+}
+
+priv fn build_scribe_quill_tip() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Sleek glowing golden ink nib tapering to a sharp writing point at origin
+    m.push_tube(pt_v3(0.0, 0.0, 0.0), pt_v3(0.01, 0.19, 0.0), bloodshot.TubeOptions { r0: 0.005, r1: 0.019, segments: 12, cap: true })
+    m
+}
+
+// =============================================================================================
+// Tavern Table, Tankard Mugs, Pillar Candle, and Beveled D20
+// =============================================================================================
+
+priv fn build_tavern_table() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    // Heavy round tavern table top (Y = 0.0 top surface so D20 & mugs sit right on Y = 0!)
+    let top = bloodshot.Mesh3D.cylinder(1.55, 0.12, 48, true)
+    m.push_mesh(top, bloodshot.Transform3D.at(pt_v3(0.0, -0.06, 0.0)))
+    let rim = bloodshot.Mesh3D.ring(1.48, 1.58, 0.14, 0.02, 48)
+    m.push_mesh(rim, bloodshot.Transform3D.at(pt_v3(0.0, -0.06, 0.0)))
+    // Pedestal trunk below
+    m.push_tube(pt_v3(0.0, -0.12, 0.0), pt_v3(0.0, -1.2, 0.0), bloodshot.TubeOptions { r0: 0.28, r1: 0.42, segments: 20, cap: true })
+    m
+}
+
+priv fn build_mug() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.0, 0.0), pt_p(0.095, 0.0), pt_p(0.11, 0.04)
+        pt_p(0.095, 0.20), pt_p(0.085, 0.21), pt_p(0.0, 0.205)
+    ], bloodshot.LatheOptions { segments: 18u32, crease_deg: 35.0, arclen_uv: true, arclen_skip_caps: false })
+    let handle = bloodshot.Mesh3D.ring(0.045, 0.065, 0.025, 0.005, 16)
+    m.push_mesh(handle, bloodshot.Transform3D.at(pt_v3(0.11, 0.11, 0.0)).pitch(std.f32.PI * 0.5))
+    m
+}
+
+priv fn build_candle() -> bloodshot.Mesh3D {
+    bloodshot.Mesh3D.lathe_profile([
+        pt_p(0.0, 0.0), pt_p(0.11, 0.0), pt_p(0.105, 0.36), pt_p(0.085, 0.38), pt_p(0.0, 0.36)
+    ], bloodshot.LatheOptions { segments: 20u32, crease_deg: 35.0, arclen_uv: true, arclen_skip_caps: false })
+}
+
+priv fn build_d20_mesh(mut g: bloodshot.Geometry3D) -> bloodshot.MeshId fails { bloodshot.Error } {
+    let raw = bloodshot.Mesh3D.icosphere(0.56, 0u32)
+    let bev = raw.beveled(bloodshot.BevelOptions { width: 0.032, segments: 2u32, angle_deg: 20.0 })
+    let mesh = bev.creased_normals(24.0)
+    let wear = bloodshot.bake_mesh_wear(mesh, bloodshot.WearOptions {
+        edge_strength: 0.94
+        edge_tint: pt_v3(1.0, 0.85, 0.42)
+        edge_roughness: -0.35
+        edge_metallic: 0.95
+        cavity_strength: 0.35
+        cavity_tint: pt_v3(0.22, 0.04, 0.05)
+    })
+    g.painted_mesh(move mesh, wear.view_of())?
+}
+
+pub fn build_party_bank(mut g: bloodshot.Geometry3D) -> PartyBank fails { bloodshot.Error } {
+    let d20 = build_d20_mesh(mut g)?
+    let hood_m = build_scribe_hood()?
+    PartyBank {
+        mini_base: g.add(build_mini_base())
+        mini_rim: g.add(bloodshot.Mesh3D.ring(0.39, 0.43, 0.022, 0.005, 36))
+        paladin_body: g.add(build_paladin_body())
+        paladin_trim: g.add(build_paladin_trim())
+        paladin_shield: g.add(build_paladin_shield())
+        paladin_sword: g.add(build_paladin_sword())
+        mage_body: g.add(build_mage_body())
+        mage_hat: g.add(build_mage_hat())
+        mage_staff: g.add(build_mage_staff())
+        mage_orb: g.add(bloodshot.Mesh3D.icosphere(0.095, 1u32))
+        rogue_body: g.add(build_rogue_body())
+        rogue_sash: g.add(bloodshot.Mesh3D.ring(0.16, 0.195, 0.055, 0.008, 28))
+        rogue_dagger: g.add(build_rogue_dagger())
+        scribe_robe: g.add(build_scribe_robe())
+        scribe_hood: g.add(move hood_m)
+        scribe_cord: g.add(bloodshot.Mesh3D.ring(0.215, 0.248, 0.036, 0.006, 36))
+        scribe_face: g.add(bloodshot.Mesh3D.sphere(0.135, 2))
+        scribe_scroll: g.add(build_scribe_scroll())
+        scribe_ink: g.add(build_scribe_ink())
+        scribe_quill_vane: g.add(build_scribe_quill_vane())
+        scribe_quill_tip: g.add(build_scribe_quill_tip())
+        halo_ring: g.add(bloodshot.Mesh3D.ring(0.69, 0.722, 0.022, 0.005, 72))
+        tavern_table: g.add(build_tavern_table())
+        mug: g.add(build_mug())
+        candle: g.add(build_candle())
+        flame: g.add(bloodshot.Mesh3D.sphere(0.042, 1))
+        d20
+        brass_ring: g.add(bloodshot.Mesh3D.ring(0.76, 0.92, 0.09, 0.015, 72))
+        sweep: g.add(bloodshot.Mesh3D.cyclorama(32.0, 12.0, -9.0, 4.0, 14.0))
+        card: g.add(bloodshot.Mesh3D.panel())
+    }
+}
+
+// =============================================================================================
+// Reusable Miniature Instance Painters (Battle-Ready Pose vs Tavern Celebration Pose!)
+// =============================================================================================
+
+priv fn draw_pedestal(mut s: bloodshot.Scene3D, p: PartyBank, xf: bloodshot.Transform3D, rim_col: bloodshot.V3) {
+    s.instance(p.mini_base, xf, bloodshot.Material3D {
+        albedo: pt_v3(0.032, 0.032, 0.038), roughness: 0.36, clearcoat: 0.35
+    })
+    s.instance(p.mini_rim, xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 0.012, 0.0))), bloodshot.Material3D {
+        albedo: rim_col, metallic: 1.0, roughness: 0.24
+    })
+}
+
+pub fn draw_paladin(
+    mut s: bloodshot.Scene3D,
+    p: PartyBank,
+    xf: bloodshot.Transform3D,
+    celebrating: bool,
+    bob: f32,
+) {
+    draw_pedestal(mut s, p, xf, pt_v3(0.84, 0.68, 0.32))
+    let steel = bloodshot.Material3D { albedo: pt_v3(0.76, 0.80, 0.86), metallic: 0.92, roughness: 0.24 }
+    let gold = bloodshot.Material3D { albedo: pt_v3(0.92, 0.68, 0.24), metallic: 1.0, roughness: 0.22 }
+    let crimson_crest = bloodshot.Material3D { albedo: pt_v3(0.62, 0.06, 0.08), roughness: 0.28, clearcoat: 0.7 }
+
+    s.instance(p.paladin_body, xf, steel.clone())
+    s.instance(p.paladin_trim, xf, crimson_crest)
+
+    if !celebrating {
+        // Battle-ready: kite shield braced forward-left, broadsword raised high right!
+        let sh_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(-0.32, 0.64, 0.20)).yaw(-0.35))
+        s.instance(p.paladin_shield, sh_xf, gold.clone())
+        let sw_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(0.34, 0.78 + bob * 0.08, 0.14)).pitch(-0.22 + bob * 0.12).yaw(0.2))
+        s.instance(p.paladin_sword, sw_xf, steel)
+    } else {
+        // Tavern victory: shield slung at side, wooden ale tankard raised in cheers!
+        let sh_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(-0.34, 0.56, -0.05)).yaw(-1.1))
+        s.instance(p.paladin_shield, sh_xf, gold)
+        let mug_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(0.32, 0.94 + bob * 0.10, 0.22)).pitch(-0.18 + bob * 0.15))
+        s.instance(p.mug, mug_xf, bloodshot.Material3D { albedo: pt_v3(0.34, 0.20, 0.10), roughness: 0.42, clearcoat: 0.35 })
+    }
+}
+
+pub fn draw_mage(
+    mut s: bloodshot.Scene3D,
+    p: PartyBank,
+    xf: bloodshot.Transform3D,
+    celebrating: bool,
+    pulse: f32,
+) {
+    draw_pedestal(mut s, p, xf, pt_v3(0.45, 0.62, 0.92))
+    let robe = bloodshot.Material3D {
+        albedo: pt_v3(0.08, 0.14, 0.40), roughness: 0.32, base_ior: 1.48, clearcoat: 0.48, coat_roughness: 0.16
+    }
+    let wood = bloodshot.Material3D { albedo: pt_v3(0.26, 0.15, 0.08), roughness: 0.52 }
+
+    s.instance(p.mage_body, xf, robe.clone())
+    let hat_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 1.15, -0.02)).pitch(-0.14))
+    s.instance(p.mage_hat, hat_xf, robe)
+
+    let staff_lift: f32 = if celebrating { 0.10 + pulse * 0.08 } else { pulse * 0.04 }
+    let staff_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(0.32, staff_lift, 0.12)).pitch(if celebrating { -0.10 } else { 0.14 }))
+    s.instance(p.mage_staff, staff_xf, wood)
+
+    // Glowing amber-gold arcane crystal orb
+    let orb_xf = staff_xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 1.36, 0.0)))
+    let glow = 4.2 + 1.8 * pulse
+    s.instance(p.mage_orb, orb_xf, bloodshot.Material3D {
+        albedo: pt_v3(0.0, 0.0, 0.0), base_ior: 1.0, emission: pt_v3(glow, glow * 0.62, glow * 0.18)
+    })
+
+    if celebrating {
+        let mug_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(-0.30, 0.88 + pulse * 0.08, 0.22)).pitch(-0.15))
+        s.instance(p.mug, mug_xf, bloodshot.Material3D { albedo: pt_v3(0.34, 0.20, 0.10), roughness: 0.42, clearcoat: 0.35 })
+    }
+}
+
+pub fn draw_rogue(
+    mut s: bloodshot.Scene3D,
+    p: PartyBank,
+    xf: bloodshot.Transform3D,
+    celebrating: bool,
+    bob: f32,
+) {
+    draw_pedestal(mut s, p, xf, pt_v3(0.68, 0.14, 0.16))
+    let cloak = bloodshot.Material3D {
+        albedo: pt_v3(0.09, 0.095, 0.115), roughness: 0.44, clearcoat: 0.22
+    }
+    let sash = bloodshot.Material3D { albedo: pt_v3(0.54, 0.06, 0.08), roughness: 0.34, clearcoat: 0.45 }
+    let blade = bloodshot.Material3D { albedo: pt_v3(0.80, 0.82, 0.86), metallic: 1.0, roughness: 0.18 }
+
+    s.instance(p.rogue_body, xf, cloak.clone())
+    // Reuse sculpted cowl hood scaled neatly for the Rogue!
+    s.instance(p.scribe_hood, xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, -0.02, 0.0)).scaled(0.88, 0.90, 0.88)), cloak)
+    s.instance(p.scribe_face, xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 1.03, 0.02)).scaled(0.85, 0.85, 0.85)), bloodshot.Material3D {
+        albedo: pt_v3(0.010, 0.010, 0.014), roughness: 0.95
+    })
+    s.instance(p.rogue_sash, xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 0.56, 0.0))), sash)
+
+    if !celebrating {
+        // Twin poised gleaming daggers flared clearly outside the cloak silhouette
+        let d_l = xf.compose(bloodshot.Transform3D.at(pt_v3(-0.31, 0.66 + bob * 0.05, 0.18)).pitch(0.32).rotated_about(pt_v3(0.0, 0.0, 1.0), 0.34))
+        let d_r = xf.compose(bloodshot.Transform3D.at(pt_v3(0.31, 0.66 - bob * 0.05, 0.18)).pitch(0.32).rotated_about(pt_v3(0.0, 0.0, 1.0), -0.34))
+        s.instance(p.rogue_dagger, d_l, blade.clone())
+        s.instance(p.rogue_dagger, d_r, blade)
+    } else {
+        let mug_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(-0.28, 0.86 + bob * 0.09, 0.22)).pitch(-0.18))
+        s.instance(p.mug, mug_xf, bloodshot.Material3D { albedo: pt_v3(0.34, 0.20, 0.10), roughness: 0.42, clearcoat: 0.35 })
+    }
+}
+
+/// Draws the signature Red-Robed Scribe miniature (listening + writing with glowing gold quill +
+/// concentric crimson acoustic soundwave halo rings behind his hood!).
+pub fn draw_scribe(
+    mut s: bloodshot.Scene3D,
+    p: PartyBank,
+    xf: bloodshot.Transform3D,
+    write_phase: f32,
+    halo_amp: f32,
+    show_base: bool,
+) {
+    if show_base {
+        draw_pedestal(mut s, p, xf, pt_v3(0.88, 0.14, 0.16))
+    }
+    // Signature painted-resin velvet crimson monastic robe
+    let crimson_robe = bloodshot.Material3D {
+        albedo: pt_v3(0.50, 0.028, 0.036), roughness: 0.36, base_ior: 1.48
+        clearcoat: 0.38, coat_roughness: 0.22
+    }
+    // Pure shadow void recessed deep inside the carved hood arch
+    let shadow_face = bloodshot.Material3D { albedo: pt_v3(0.005, 0.004, 0.006), roughness: 0.98 }
+    let parchment = bloodshot.Material3D { albedo: pt_v3(0.86, 0.78, 0.60), roughness: 0.64 }
+    let ink_mat = bloodshot.Material3D { albedo: pt_v3(0.28, 0.02, 0.025), roughness: 0.50 }
+    let quill_gold = bloodshot.Material3D { albedo: pt_v3(0.96, 0.74, 0.26), metallic: 0.94, roughness: 0.20 }
+    let nib_glow = bloodshot.Material3D {
+        albedo: pt_v3(0.0, 0.0, 0.0), base_ior: 1.0, emission: pt_v3(6.2, 3.8, 0.95)
+    }
+
+    s.instance(p.scribe_robe, xf, crimson_robe.clone())
+    s.instance(p.scribe_hood, xf, crimson_robe)
+    s.instance(p.scribe_cord, xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 0.58, 0.0))), quill_gold.clone())
+    s.instance(p.scribe_face, xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 1.16, 0.01))), shadow_face)
+
+    // Unfurled parchment scroll held angled cleanly forward (zero robe intersection!)
+    let scr_xf = xf.compose(bloodshot.Transform3D.at(pt_v3(-0.08, 0.57, 0.41)).pitch(0.60).yaw(0.16))
+    s.instance(p.scribe_scroll, scr_xf, parchment)
+    s.instance(p.scribe_ink, scr_xf, ink_mat)
+
+    // Animated glowing quill sweeping diagonally across the parchment!
+    let wx = 0.065 * std.f32.sin(write_phase * 5.2)
+    let wy = 0.025 * std.f32.cos(write_phase * 10.4)
+    let q_xf = xf.compose(
+        bloodshot.Transform3D.at(pt_v3(0.09 + wx, 0.61 + wy, 0.45))
+            .pitch(0.30)
+            .rotated_about(pt_v3(0.0, 0.0, 1.0), -0.34 + 0.10 * std.f32.sin(write_phase * 5.2)),
+    )
+    s.instance(p.scribe_quill_vane, q_xf, quill_gold)
+    s.instance(p.scribe_quill_tip, q_xf, nib_glow)
+
+    // Concentric glowing deep-crimson acoustic soundwave halo rings behind the Scribe's hood!
+    if halo_amp > 0.02 {
+        let base_halo = xf.compose(bloodshot.Transform3D.at(pt_v3(0.0, 1.06, -0.26)).pitch(std.f32.PI * 0.5))
+        let sc1 = 0.72 + 0.06 * halo_amp
+        let sc2 = 1.04 + 0.10 * halo_amp
+        let sc3 = 1.36 + 0.14 * halo_amp
+        let e1 = 2.0 + 1.4 * halo_amp
+        let e2 = 1.2 + 0.9 * halo_amp
+        let e3 = 0.65 + 0.55 * halo_amp
+        s.instance(p.halo_ring, base_halo.scaled(sc1, 1.0, sc1), bloodshot.Material3D {
+            albedo: pt_v3(0.0, 0.0, 0.0), base_ior: 1.0, emission: pt_v3(e1, e1 * 0.035, e1 * 0.045)
+        })
+        s.instance(p.halo_ring, base_halo.scaled(sc2, 1.0, sc2), bloodshot.Material3D {
+            albedo: pt_v3(0.0, 0.0, 0.0), base_ior: 1.0, emission: pt_v3(e2, e2 * 0.035, e2 * 0.045)
+        })
+        s.instance(p.halo_ring, base_halo.scaled(sc3, 1.0, sc3), bloodshot.Material3D {
+            albedo: pt_v3(0.0, 0.0, 0.0), base_ior: 1.0, emission: pt_v3(e3, e3 * 0.035, e3 * 0.045)
+        })
+    }
+}

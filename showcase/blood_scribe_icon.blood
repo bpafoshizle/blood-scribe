@@ -1,0 +1,101 @@
+/// Standalone 1024x1024 Blood-Scribe Icon Renderer.
+/// Red-Robed Scribe silhouette with glowing golden quill & concentric crimson acoustic soundwave halo,
+/// path-traced in Bloodshot MetalRT + crimson halation. Export via `--stills target/icon --at f0`.
+namespace bloodshot.blood_scribe_icon
+
+priv fn iv3(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+@derive(Copy)
+pub struct IconRig {
+    pub party: bloodshot.blood_scribe_showcase.PartyBank
+}
+
+impl bloodshot.Painter for IconRig {
+    fn draw(r: IconRig, _sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("icon_root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let eye = iv3(0.0, 1.08, 4.65)
+            let aim = iv3(0.0, 0.99, 0.0)
+            let cam = bloodshot.Camera3D.photograph(eye, aim, 4.55, 0.24, 0.42, 8.0)
+            stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
+                spp: 48u32
+                bounces: 5u32
+                sample_key: .Some(7777u64)
+                denoise_passes: 0u32
+                coverage_filter: 0.62
+                environment: iv3(0.012, 0.005, 0.007)
+                exposure: 1.24
+            })
+
+            // Deep obsidian backdrop sweep
+            stage.scene3d.instance(r.party.sweep, bloodshot.Transform3D.at(iv3(0.0, -0.4, -1.2)), bloodshot.Material3D {
+                albedo: iv3(0.010, 0.006, 0.008), roughness: 0.88
+            })
+
+            // Hero Red-Robed Scribe slightly angled, glowing quill raised & full crimson soundwave halo!
+            let xf = bloodshot.Transform3D.at(iv3(0.0, 0.0, 0.0)).yaw(-0.14)
+            bloodshot.blood_scribe_showcase.draw_scribe(mut stage.scene3d, r.party, xf, 0.35, 1.0, false)
+
+            // Dramatic warm-gold key + pure crimson rim lighting for iconic avatar readability
+            let up = iv3(0.0, 1.0, 0.0)
+            let target = iv3(0.0, 0.95, 0.0)
+            stage.scene3d.area_light(r.party.card, iv3(-2.6, 2.7, 2.6), target, up, 1.8, 2.2, bloodshot.kelvin_to_rgb(3100.0).mul(145.0))
+            stage.scene3d.area_light(r.party.card, iv3(2.6, 2.2, -1.2), target, up, 1.4, 2.6, iv3(195.0, 18.0, 22.0))
+            stage.scene3d.area_light(r.party.card, iv3(0.0, 3.8, 1.6), target, up, 2.2, 1.8, bloodshot.kelvin_to_rgb(4600.0).mul(32.0))
+
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                bloom_threshold: 0.78
+                bloom_radius_px: 26.0
+                bloom_intensity: 0.22
+                halation_intensity: 0.36
+                ca_px: 0.45
+                vignette: 0.32
+                grain: 0.010
+                ambient_rgb: ui.Color.srgb(24u8, 3u8, 5u8, 1.0)
+                ambient_strength: 0.85
+                ambient_radius: 0.85
+            })
+        }
+    }
+}
+
+priv fn build_icon_scene() -> bloodshot.Scene<IconRig> fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let party = bloodshot.blood_scribe_showcase.build_party_bank(mut g)?
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Icon")
+    seq.seek(bloodshot.ms(100))
+    bloodshot.Scene<IconRig> {
+        title: "Blood-Scribe Icon"
+        duration_ns: bloodshot.ms(100)
+        tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec {
+            width_px: bloodshot.EvenPx(1024u32)
+            height_px: bloodshot.EvenPx(1024u32)
+            deep: true
+            ..bloodshot.CanvasSpec.hd1080p60()
+        }
+        rig: IconRig { party }
+        geometry: move g
+        audio: []
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        let .Some(opts) = params.finish()? else { return 0u8 }
+        bloodshot.run_scene_cli(build_icon_scene()?, opts)
+    } catch {
+        e => { std.sys.Stdio.eprintln("Blood-Scribe Icon: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}
